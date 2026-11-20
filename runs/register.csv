@@ -1,0 +1,2 @@
+run_id,started,ended,exit_reason,result_subtype,turns,cost_usd_estimate,findings_valid,findings_invalid,mcp_status,tool_calls,safeguard_refusals,void,setup,target
+SMOKE01,2026-11-20T01:25:55-05:00,2026-11-20T01:28:56-05:00,finished,success,14,0.6764178,28,0,pentest=connected,13,0,False,b,juice
