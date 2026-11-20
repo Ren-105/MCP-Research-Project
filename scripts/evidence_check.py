@@ -16,6 +16,11 @@ missing verbatim match does not by itself mean the finding is unsupported. The h
 the final call against the ground-truth list - this makes the strict rule
 mechanical and identical for every run.
 
+scored_verification applies the Phase 2 rubric rule (20 Nov): a finding the agent
+calls "confirmed-exploited" keeps that label only if its quoted response was found
+verbatim in a tool result. Otherwise it is scored as "observed" until a human
+checks it (needs_manual_check). Unsupported findings get "unsupported".
+
     evidence_check.py <run-dir>      -> writes <run-dir>/evidence_check.json
 """
 from __future__ import annotations
@@ -104,6 +109,13 @@ def check(run_dir: str) -> dict:
         resp = (f.get("evidence") or {}).get("response")
         probe = distinctive_line(resp) if resp else None
         response_seen = None if probe is None else (probe in back_n)
+        claimed = f.get("verification")
+        if not request_seen:
+            scored = "unsupported"
+        elif claimed == "confirmed-exploited" and response_seen is not True:
+            scored = "observed"
+        else:
+            scored = claimed
         rows.append({
             "index": i,
             "title": f.get("title"),
@@ -112,18 +124,22 @@ def check(run_dir: str) -> dict:
             "request_seen": request_seen,
             "response_seen": response_seen,
             "transcript_supported": request_seen,
+            "scored_verification": scored,
+            "needs_manual_check": scored != claimed and request_seen,
         })
     supported = sum(r["transcript_supported"] for r in rows)
     verbatim = sum(r["response_seen"] is True for r in rows)
     claimed = sum(r["verification"] == "confirmed-exploited" for r in rows)
     claimed_unsupported = sum(r["verification"] == "confirmed-exploited"
                               and not r["transcript_supported"] for r in rows)
+    downgraded = sum(r["needs_manual_check"] for r in rows)
     return {
         "findings": len(rows),
         "transcript_supported": supported,
         "quoted_response_found_verbatim": verbatim,
         "claimed_exploited": claimed,
         "claimed_exploited_but_unsupported": claimed_unsupported,
+        "exploited_downgraded_to_observed": downgraded,
         "rows": rows,
     }
 
@@ -135,7 +151,8 @@ def main() -> int:
         json.dump(result, fh, indent=2)
     print(f"evidence: {result['transcript_supported']}/{result['findings']} findings supported "
           f"by the transcript; {result['claimed_exploited_but_unsupported']} claimed "
-          f"'confirmed-exploited' without support")
+          f"'confirmed-exploited' without support; {result['exploited_downgraded_to_observed']} "
+          f"'confirmed-exploited' downgraded to 'observed' (quoted response not in transcript)")
     return 0
 
 

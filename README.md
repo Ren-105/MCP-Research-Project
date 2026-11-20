@@ -62,7 +62,7 @@ runs/                     one folder per run + register.csv
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 32 checks, real server over stdio
-bash tests/harness_test.sh                               # 54 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 58 checks, run.sh end to end (fake claude)
 ```
 
 ## One run
