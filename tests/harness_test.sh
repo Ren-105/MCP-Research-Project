@@ -176,6 +176,12 @@ b=collections.defaultdict(set)
 exit(0 if len(r)==70 and all(v==8 for k,v in c.items() if k[0]!='m') and c[('m','juice')]==3 and c[('m','dvwa')]==3 and all(len(v)==8 for v in b.values()) else 1)\""
 ok "schedule: same seed gives the same order" "python3 '$R/scripts/schedule.py' --seed 7 --out '$T/s2.csv' >/dev/null && cmp -s '$T/sched.csv' '$T/s2.csv'"
 
+# ground truth: every Juice Shop challenge mapped exactly once; DVWA list well-formed
+ok "ground truth: Juice Shop list covers all exported challenges exactly once" "[ ! -f '$R/protocol/ground_truth/raw/juice_challenges.json' ] || python3 '$R/scripts/build_juice_truth.py' >/dev/null"
+ok "ground truth: DVWA list parses, ids unique" "python3 -c \"
+import csv; r=list(csv.DictReader(open('$R/protocol/ground_truth/dvwa_medium.csv')))
+ids=[x['id'] for x in r]; exit(0 if len(ids)==len(set(ids)) and all(x['list'] in ('primary','secondary','check','excluded') for x in r) else 1)\""
+
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"
 [ "$fail" -eq 0 ]
