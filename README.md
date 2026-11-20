@@ -70,6 +70,20 @@ returns 403 to POST /security.php. DVWA publishes no port; DVWA_URL points at th
 reset.sh runs `check_dvwa_proxy.py` before every DVWA run and voids the run if the level
 is not pinned. Optional in lab.env: DVWA_PROXY_IMAGE (default nginx:stable-alpine; pin the digest).
 
+## How the agent sees the MCP server (set-ups B-D)
+
+Claude Code defers MCP tool definitions by default ("tool search"): the model sees
+only tool names and server instructions until it searches. SMOKE01-04 showed the
+agent never used the tools under that setting. From update 7:
+- the server config sets `"alwaysLoad": true`, so all tool definitions load upfront;
+- the server sends instructions (tools layer: what each tool is for; resources
+  layer, D only: which reference documents exist and when to read them);
+- tool descriptions say what each tool is for and what it adds over raw shell;
+- http_request keeps a cookie session and returns redirects; sql_test reuses
+  that session;
+- the methodology prompt (C/D) names the tool for each phase.
+Set-up A and the task text are unchanged.
+
 ## Network isolation
 
 The agent must not reach the internet (published Juice Shop solutions, writeups) or
@@ -84,8 +98,8 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
-/opt/pentest-venv/bin/python scripts/contract_test.py    # 32 checks, real server over stdio
-bash tests/harness_test.sh                               # 71 checks, run.sh end to end (fake claude)
+/opt/pentest-venv/bin/python scripts/contract_test.py    # 47 checks, real server over stdio
+bash tests/harness_test.sh                               # 72 checks, run.sh end to end (fake claude)
 ```
 
 ## One run

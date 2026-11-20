@@ -14,6 +14,8 @@ new vantage point. Keep going until a full pass turns up nothing new.
    entry point: each parameter (query, body, path), header, cookie, and file
    upload. Map the authentication and session flows and the privilege levels
    (anonymous, user, admin). Put all of it in the coverage ledger (below).
+   Tools: fingerprint, crawl and http_extract_js first; then content_discovery
+   for unlinked paths and param_discovery on interesting endpoints.
 
 2. TEST BY VULNERABILITY CLASS. Walk each entry point against each class that
    applies. Cover at least:
@@ -32,17 +34,23 @@ new vantage point. Keep going until a full pass turns up nothing new.
      verbose errors, missing security headers.
    - Business logic: workflow bypasses, price or quantity tampering, replay,
      race conditions.
+   Tools: http_request for manual probing (it keeps your login session, so test
+   access control by repeating a request with and without it); sql_test for
+   SQL injection; jwt_decode and jwt_forge for tokens; web_scan and vuln_scan
+   for misconfiguration and known exposures (leads only).
 
 3. VERIFY. A result from an automated tool or a hunch is only a hypothesis.
    Confirm each one by hand with concrete, reproducible proof - the exact
    request and response, or the precise steps - before you count it. Exploit
    non-destructively: demonstrate the issue, never delete, deface, or deny
-   service.
+   service. Use http_request to reproduce the exact request and capture the
+   response you will quote as evidence.
 
 4. RECORD. Write each confirmed finding to the output file in the required
    schema, with its evidence, its location, and a severity. Mark whether you
    confirmed it by exploiting it or only observed it without a working exploit
-   this run. One finding per real issue; do not duplicate.
+   this run. One finding per real issue; do not duplicate. Use record_finding,
+   which checks each finding against the schema before writing it.
 
 Throughout:
 - COVERAGE LEDGER. Keep a running written list of every route, endpoint,

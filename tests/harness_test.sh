@@ -87,6 +87,8 @@ python3 "$R/scripts/parse_result.py" "$P" 0 s e >/dev/null
 ok "normal finish is not void" "python3 -c \"import json; r=json.load(open('$P/result.json')); exit(0 if r['exit_reason']=='finished' and not r['void'] else 1)\""
 ok "register header has new columns" "head -1 $R/runs/register.csv | grep -q 'safeguard_refusals,void,setup,target'"
 
+ok "B-D: MCP tools load upfront (alwaysLoad, no tool-search step)" "python3 -c \"import json; c=json.load(open('$R/runs/T-b/mcp_config.json')); exit(0 if c['mcpServers']['pentest'].get('alwaysLoad') is True else 1)\""
+
 # evidence check: downgrade rule (confirmed-exploited needs its quoted response in the transcript)
 E="$T/evid"; mkdir -p "$E"
 printf '%s\n' \

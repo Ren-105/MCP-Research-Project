@@ -4,6 +4,7 @@
       "command": "${PYTHON}",
       "args": ["${SANDBOX}/server/pentest_server.py"],
       "timeout": 660000,
+      "alwaysLoad": true,
       "env": {
         "PYTHONPATH": "${SANDBOX}/server",
         "PENTEST_LAYERS": "${LAYERS}",

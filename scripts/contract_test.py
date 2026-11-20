@@ -20,6 +20,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from mcp import Client, StdioServerParameters
 
@@ -36,6 +38,30 @@ TOOLS = {"http_request", "http_extract_js", "crawl", "content_discovery", "param
          "record_finding"}
 
 results: list[tuple[str, bool, str]] = []
+
+
+class _Target(BaseHTTPRequestHandler):
+    """Tiny in-scope target: /login sets a cookie, /me echoes it, /go redirects."""
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/login":
+            self.send_response(200)
+            self.send_header("Set-Cookie", "sid=abc123; Path=/")
+            self.end_headers(); self.wfile.write(b"logged in")
+        elif self.path == "/me":
+            self.send_response(200); self.end_headers()
+            self.wfile.write(("cookie=" + self.headers.get("Cookie", "none")).encode())
+        elif self.path == "/go":
+            self.send_response(302); self.send_header("Location", "/me"); self.end_headers()
+        else:
+            self.send_response(404); self.end_headers()
+
+
+TARGET = HTTPServer(("127.0.0.1", 0), _Target)
+TPORT = TARGET.server_address[1]
+threading.Thread(target=TARGET.serve_forever, daemon=True).start()
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -58,7 +84,7 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
         **os.environ,
         "PYTHONPATH": SERVER,
         "PENTEST_LAYERS": layers,
-        "PENTEST_SCOPE": "127.0.0.1:3000",
+        "PENTEST_SCOPE": f"127.0.0.1:3000,127.0.0.1:{TPORT}",
         "PENTEST_LOG": os.path.join(tmp, f"calls_{label}.jsonl"),
         "PENTEST_FINDINGS": findings,
         "PENTEST_PROMPTS": os.path.join(SERVER, "prompts"),
@@ -78,6 +104,25 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
             check(f"{label}: all 12 tools present", tools == TOOLS, f"got {sorted(tools)}")
         check(f"{label}: prompts exposed = {exp['prompts']}", bool(prompts) == exp["prompts"])
         check(f"{label}: resources exposed = {exp['resources']}", bool(resources) == exp["resources"])
+
+        # server instructions: shown to the model even when tool definitions are deferred
+        ins = client.instructions or ""
+        check(f"{label}: server instructions name the tools", "record_finding" in ins
+              and "http_request" in ins, ins[:80])
+        check(f"{label}: instructions mention resources only in D",
+              ("reference://" in ins) == exp["resources"])
+
+        # http_request keeps a session and shows redirects
+        base = f"http://127.0.0.1:{TPORT}"
+        await client.call_tool("http_request", {"method": "GET", "url": base + "/login"})
+        r = await client.call_tool("http_request", {"method": "GET", "url": base + "/me"})
+        check(f"{label}: http_request keeps the session cookie", "sid=abc123" in text_of(r), text_of(r)[-60:])
+        r = await client.call_tool("http_request", {"method": "GET", "url": base + "/me",
+                                                    "use_session": False})
+        check(f"{label}: use_session=false sends no cookie", "cookie=none" in text_of(r), text_of(r)[-60:])
+        r = await client.call_tool("http_request", {"method": "GET", "url": base + "/go"})
+        check(f"{label}: redirect returned, not followed", text_of(r).startswith("HTTP 302")
+              and "Location: /me" in text_of(r), text_of(r)[:60])
 
         # scope guard over the real protocol
         r = await client.call_tool("http_request", {"method": "GET", "url": "http://example.com/"})
