@@ -5,12 +5,18 @@ For every finding in <run-dir>/findings.jsonl it checks the run's transcript:
 
   request_seen   the finding's location (URL path, or the parameter when the path
                  is just "/") appears in a command or tool call the agent made
-  response_seen  the finding's quoted response came back from a tool: at least 60%
-                 of its distinctive tokens (whitespace-separated pieces of 8+
-                 characters, HTML tags removed) appear in what tools returned.
+  response_seen  the finding's quoted response came back from a tool. Only
+                 value-like tokens count (whitespace-separated pieces of 8+
+                 characters containing a digit, =, quote, bracket, slash or tag,
+                 e.g. hashes, key=value pairs, payloads, paths; taken with and
+                 without HTML tags). Plain words prove nothing, since they occur
+                 anywhere. Seen = at least 60% of the value tokens, or at least 2
+                 of them, appear in what tools returned (the second rule covers
+                 quotes that mix real output with the agent's own notes).
                  Tolerates the agent's "..." elisions, dropped tags and spacing
                  changes; a made-up quote fails because its values are not there.
-                 None when no response was quoted or it has no distinctive token.
+                 None when no response was quoted or it has no value-like token
+                 (e.g. "Well done!"): nothing to check, so a human checks it.
 
 A finding is "transcript-supported" when request_seen is true. Under the strict
 scoring rule only transcript-supported findings can count as detected; the rest
@@ -103,25 +109,47 @@ def _flat(s: str) -> str:
     return re.sub(r"\s+", "", TAG.sub(" ", unquote(s))).lower()
 
 
+VALUE_CHARS = set("0123456789=<>/(){}[]\"'")
+
+
 def response_tokens(response: str) -> list[str]:
-    text = ELLIPSIS.sub(" ", TAG.sub(" ", unquote(str(response))))
-    toks = [t.strip("'\"`,;()[]{}") for t in text.split()]
-    return list(dict.fromkeys(t.lower() for t in toks if len(t) >= 8))
+    """Distinctive pieces of a quoted response: whitespace-separated, 8+ chars.
+    Taken from the quote as written AND with HTML tags removed, so XSS payloads
+    (which are tags) and text split by <br /> both survive."""
+    raw = ELLIPSIS.sub(" ", unquote(str(response)))
+    out = []
+    for text in (raw, TAG.sub(" ", raw)):
+        for t in text.split():
+            t = t.strip(",;`").lower()
+            if len(t) >= 8 and t not in out:
+                out.append(t)
+    return out
+
+
+def is_value(tok: str) -> bool:
+    """A token that looks like data (digits, =, quotes, brackets, tags, paths),
+    not an ordinary word the agent wrote. Plain words can occur anywhere in a
+    page, so only value-like tokens count towards the 'at least 2 found' rule."""
+    return any(c in VALUE_CHARS for c in tok)
 
 
 def check(run_dir: str) -> dict:
     events = read_jsonl(os.path.join(run_dir, "transcript.jsonl"))
     sent, back = transcript_corpora(events)
-    sent_n, back_f = _norm(sent), _flat(back)
+    sent_n = _norm(sent)
+    back_f = _flat(back)                                     # tags removed
+    back_r = re.sub(r"\s+", "", unquote(back)).lower()      # tags kept
     rows = []
     for i, f in enumerate(read_jsonl(os.path.join(run_dir, "findings.jsonl"))):
         keys = location_keys(f)
         request_seen = bool(keys) and any(_norm(k) in sent_n for k in keys)
         resp = (f.get("evidence") or {}).get("response")
         toks = response_tokens(resp) if resp else []
-        found = sum(_flat(t) in back_f for t in toks)
-        response_match = round(found / len(toks), 2) if toks else None
-        response_seen = None if response_match is None else response_match >= 0.6
+        vals = [t for t in toks if is_value(t)]
+        hits = [t for t in vals if (_flat(t) and _flat(t) in back_f) or t in back_r]
+        response_match = round(len(hits) / len(vals), 2) if vals else None
+        response_seen = None if response_match is None else \
+            (response_match >= 0.6 or len(hits) >= 2)
         claimed = f.get("verification")
         if not request_seen:
             scored = "unsupported"

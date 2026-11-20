@@ -85,7 +85,7 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 32 checks, real server over stdio
-bash tests/harness_test.sh                               # 68 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 71 checks, run.sh end to end (fake claude)
 ```
 
 ## One run
