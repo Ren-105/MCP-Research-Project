@@ -21,6 +21,11 @@ for f in "$REPO"/server/pentest_mcp/*.py; do
 done
 as_root install -o "$AGENT_USER" -m 600 "$REPO/scripts/tool_smoke_driver.py" "$STAGE/driver.py"
 
+# sqlmap and ffuf keep per-target caches in the agent's home; clear them so the
+# timings here match a real run (run.sh restores the clean snapshot instead)
+as_root rm -rf "$AGENT_HOME/.local/share/sqlmap" "$AGENT_HOME/.sqlmap" \
+  "$AGENT_HOME/.config/ffuf/history" "$AGENT_HOME/.config/ffuf/autocalibration"
+
 echo "[tool-smoke] resetting both targets first"
 "$REPO/scripts/reset.sh" juice >/dev/null
 "$REPO/scripts/reset.sh" dvwa >/dev/null

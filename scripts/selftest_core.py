@@ -104,6 +104,10 @@ with tempfile.TemporaryDirectory() as d:
     check("output truncated to cap", res.truncated and len(res.output.encode()) <= 50 + len("\n[output truncated]"))
     logged = json.loads(open(cfg.log_path).read().strip().splitlines()[-1])
     check("call logged with truncated flag", logged["tool"] == "echo" and logged["truncated"] is True)
+    res = run_tool("slow", ["python3", "-c", "print('partial', flush=True); import time; time.sleep(5)"],
+                   target="127.0.0.1:80", cfg=cfg, log=log, timeout=1)
+    check("timeout returns partial output and a kill note (no crash)",
+          res.status == "timeout" and "partial" in res.output and "[killed" in res.output)
     expect_raises("runner enforces scope",
                   lambda: run_tool("x", ["true"], target="8.8.8.8", cfg=cfg, log=log),
                   scope.ScopeError)
