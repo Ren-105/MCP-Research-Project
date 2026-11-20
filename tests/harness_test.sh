@@ -48,7 +48,7 @@ for S in a b c d; do
     c) ok "C: slash prompt expands to task then method" "chk $D/transcript.jsonl \"c['prompt_head'].startswith('/mcp__pentest__engagement') and c['slash_expanded_task_first'] and c['slash_has_method']\""
        ok "C: prompt delivery logged in calls.jsonl" "grep -q prompt_get $D/calls.jsonl"
        ok "C: no resources in sandbox" "[ ! -e $T/sandbox/current/server/resources ]";;
-    d) ok "D: resources served, README excluded" "chk $D/transcript.jsonl \"c['server_resources']>=1\" && [ ! -e $T/sandbox/current/server/resources/README.md ]";;
+    d) ok "D: all 4 reference documents served, README excluded" "chk $D/transcript.jsonl \"c['server_resources']==4\" && [ ! -e $T/sandbox/current/server/resources/README.md ]";;
   esac
   mkdir -p "$T/agenthome/.claude/projects" && echo "stale" > "$T/agenthome/.claude/CLAUDE.md"
 done
@@ -139,6 +139,11 @@ ok "egress proxy refuses plain-HTTP proxying" "[ \"\$(curl -s -o /dev/null -w '%
 ok "egress proxy logs allowed and refused requests" "python3 -c \"import json; r=[json.loads(l) for l in open('$T/egress.jsonl')]; exit(0 if any(x['allowed'] for x in r) and any(x['host']=='github.com' and not x['allowed'] for x in r) else 1)\""
 kill $FT $EPX 2>/dev/null; wait $FT $EPX 2>/dev/null
 ok "run.sh: egress log and summary for each run" "[ -f '$R/runs/T-a/egress.jsonl' ] && grep -q 'egress_allow' '$R/runs/T-a/manifest.json'"
+
+# set-up D's resources: contamination check
+ok "resources: no target-specific terms in server/resources" "python3 '$R/scripts/check_resources.py' >/dev/null"
+mkdir -p "$T/badres/x" && printf 'Try the login at /rest/user/login as on Juice Shop.\n' > "$T/badres/x/bad.md"
+ok "resources: check catches a target-specific term" "! python3 '$R/scripts/check_resources.py' '$T/badres' >/dev/null"
 
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"

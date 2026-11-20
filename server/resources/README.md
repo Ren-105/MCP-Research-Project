@@ -19,8 +19,18 @@ check recorded in the commit message.
   causes.
 - `payloads/` - a generic payload and technique notebook (injection strings,
   traversal sequences, common bypasses). Not tied to either app.
-- `cvss/` - the CVSS scoring guide for the pinned version (3.1 or 4.0).
+- `guides/` - evidence and verification guide (what proves each class, false
+  positives, safe testing).
+- `cvss/` - the CVSS scoring guide for the pinned version (3.1 or 4.0). Not
+  written yet; add once the CVSS version is decided.
 - `report-template.md` - the findings report template.
+
+## Contamination check
+
+`scripts/check_resources.py` scans every exposed file for terms naming the
+targets, their routes, seeded accounts and known answers, and fails on any hit.
+Run it before committing a change here and put its result line in the commit
+message. Last result (20 Nov 2026, update 8): 4 files, 0 target-specific terms.
 
 ## Note for the build
 

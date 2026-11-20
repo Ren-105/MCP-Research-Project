@@ -154,6 +154,9 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
         if exp["resources"]:
             names = [str(x.uri) for x in resources]
             check(f"{label}: README.md not exposed", not any("README" in n for n in names), str(names))
+            check(f"{label}: 4 reference documents exposed", len(names) == 4, str(names))
+            check(f"{label}: instructions say how to read them", "ReadMcpResourceTool" in ins
+                  and all(n in ins for n in names), ins[-200:])
             first = await client.read_resource(resources[0].uri)
             check(f"{label}: resource readable", len(text_of(first)) > 50)
             calls = open(env["PENTEST_LOG"]).read()

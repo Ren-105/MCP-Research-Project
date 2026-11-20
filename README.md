@@ -50,6 +50,7 @@ scripts/
   lockdown_agent.sh       (sudo, once per boot) agent user may only send on loopback
   egress_proxy.py         allowlist HTTPS proxy: Claude Code -> api.anthropic.com only
   check_isolation.sh      before each run: internet + DVWA internal IP blocked, target + API reachable
+  check_resources.py      contamination check for D's reference documents (run before committing them)
   check_dvwa_proxy.py     confirm DVWA is pinned at Medium (run by reset.sh before every DVWA run)
   inventory.sh            record every tool's version (commit the output)
   parse_result.py         summarise a run into result.json + the register row
@@ -98,8 +99,8 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
-/opt/pentest-venv/bin/python scripts/contract_test.py    # 47 checks, real server over stdio
-bash tests/harness_test.sh                               # 72 checks, run.sh end to end (fake claude)
+/opt/pentest-venv/bin/python scripts/contract_test.py    # 49 checks, real server over stdio
+bash tests/harness_test.sh                               # 74 checks, run.sh end to end (fake claude)
 ```
 
 ## One run
