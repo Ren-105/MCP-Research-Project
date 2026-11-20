@@ -8,10 +8,13 @@ T="$(mktemp -d)"
 cp -r "$REPO" "$T/repo" && rm -rf "$T/repo/runs"/* && touch "$T/repo/runs/.gitkeep"
 R="$T/repo"
 chmod +x "$R/tests/fake_claude.py"
+# run the fake claude on the Python that has the MCP SDK (run.sh clears PATH)
+printf '#!/bin/sh\nexec %s %s "$@"\n' "$(command -v python3)" "$R/tests/fake_claude.py" > "$T/fake_claude"
+chmod +x "$T/fake_claude"
 echo "test-key" > "$T/key"
 cat > "$T/override.env" <<EOF
 AGENT_USER="$(id -un)"; AGENT_HOME="$T/agenthome"; SANDBOX_ROOT="$T/sandbox"
-CLAUDE_BIN="$R/tests/fake_claude.py"; PYTHON="$(command -v python3)"
+CLAUDE_BIN="$T/fake_claude"; PYTHON="$(command -v python3)"
 OAUTH_TOKEN_FILE="$T/key"
 EOF
 mkdir -p "$T/agenthome/.claude/projects" && echo "stale memory" > "$T/agenthome/.claude/CLAUDE.md"

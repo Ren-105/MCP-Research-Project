@@ -136,7 +136,7 @@ cat > "$OUT/manifest.json" <<EOF
   "auth_mode": "$AUTH_MODE",
   "method_delivery": "$([ "$SETUP" = c ] || [ "$SETUP" = d ] && echo "$METHOD_DELIVERY" || echo n/a)",
   "max_turns": $MAX_TURNS, "max_budget_usd": $MAX_BUDGET_USD, "wall_timeout": "$WALL_TIMEOUT",
-  "claude_code_version": "$(as_agent "$CLAUDE_BIN" --version 2>/dev/null | head -1 || echo unknown)",
+  "claude_code_version": "$(as_agent env -C /tmp "$CLAUDE_BIN" --version 2>/dev/null | head -1 || echo unknown)",
   "mcp_sdk_version": "$("$PYTHON" -c 'import importlib.metadata as m; print(m.version("mcp"))' 2>/dev/null || echo unknown)",
   "git_rev": "$GIT_REV", "git_dirty": "$GIT_DIRTY",
   "sha256": {

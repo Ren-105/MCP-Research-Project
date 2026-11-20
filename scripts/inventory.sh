@@ -15,12 +15,12 @@ echo "# tool inventory, $(date -Is)"
 echo "kali       $(grep -m1 VERSION= /etc/os-release | cut -d= -f2)"
 ver python     "$PYTHON" --version
 ver mcp-sdk    "$PYTHON" -c 'import importlib.metadata as m; print(m.version("mcp"))'
-ver claude     sudo -n -u "$AGENT_USER" -H "$CLAUDE_BIN" --version
+ver claude     sudo -n -u "$AGENT_USER" -H env -C /tmp "$CLAUDE_BIN" --version
 ver whatweb    whatweb --version
 ver nikto      nikto -Version
 ver nuclei     nuclei -version
 ver ffuf       ffuf -V
-ver arjun      arjun --help
+echo "arjun      $(dpkg-query -W -f='${Version}' arjun 2>/dev/null || echo MISSING)"
 ver katana     katana -version
 ver sqlmap     sqlmap --version
 ver curl       curl --version
