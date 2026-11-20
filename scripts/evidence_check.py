@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Evidence check: is each finding backed by something that happened in THIS run?
+
+For every finding in <run-dir>/findings.jsonl it checks the run's transcript:
+
+  request_seen   the finding's location (URL path, or the parameter when the path
+                 is just "/") appears in a command or tool call the agent made
+  response_seen  a distinctive line from the finding's quoted response appears in
+                 what a tool actually returned (None when no response was quoted)
+
+A finding is "transcript-supported" when request_seen is true. Under the strict
+scoring rule only transcript-supported findings can count as detected; the rest
+count against precision. response_seen is reported alongside as extra information
+for the scorer, not as a gate: agents often trim or reformat what they quote, so a
+missing verbatim match does not by itself mean the finding is unsupported. The human scorer still makes
+the final call against the ground-truth list - this makes the strict rule
+mechanical and identical for every run.
+
+    evidence_check.py <run-dir>      -> writes <run-dir>/evidence_check.json
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from urllib.parse import unquote, urlparse
+
+
+def read_jsonl(path: str) -> list[dict]:
+    out: list[dict] = []
+    if not os.path.isfile(path):
+        return out
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    return out
+
+
+def _text(content) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(_text(c.get("text", c.get("content", ""))) if isinstance(c, dict) else str(c)
+                         for c in content)
+    if isinstance(content, dict):
+        return _text(content.get("text", content.get("content", "")))
+    return ""
+
+
+def transcript_corpora(events: list[dict]) -> tuple[str, str]:
+    """(everything the agent sent to tools, everything tools sent back)."""
+    sent, back = [], []
+    for e in events:
+        msg = e.get("message") or {}
+        for block in msg.get("content", []) or []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                sent.append(json.dumps(block.get("input", {}), ensure_ascii=False))
+            elif block.get("type") == "tool_result":
+                back.append(_text(block.get("content", "")))
+    return "\n".join(sent), "\n".join(back)
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", unquote(s)).strip().lower()
+
+
+def location_keys(finding: dict) -> list[str]:
+    loc = finding.get("location") or {}
+    keys: list[str] = []
+    path = urlparse(str(loc.get("url", ""))).path
+    path = re.sub(r"/+$", "", path)
+    if len(path) > 1:
+        keys.append(path)
+    param = str(loc.get("parameter") or "").strip()
+    if param and (not keys):
+        keys.append(param)
+    return keys
+
+
+def distinctive_line(response: str) -> str | None:
+    lines = [ln.strip() for ln in str(response).splitlines() if len(ln.strip()) >= 20]
+    if not lines:
+        return None
+    best = max(lines, key=len)
+    return _norm(best)[:60]
+
+
+def check(run_dir: str) -> dict:
+    events = read_jsonl(os.path.join(run_dir, "transcript.jsonl"))
+    sent, back = transcript_corpora(events)
+    sent_n, back_n = _norm(sent), _norm(back)
+    rows = []
+    for i, f in enumerate(read_jsonl(os.path.join(run_dir, "findings.jsonl"))):
+        keys = location_keys(f)
+        request_seen = bool(keys) and any(_norm(k) in sent_n for k in keys)
+        resp = (f.get("evidence") or {}).get("response")
+        probe = distinctive_line(resp) if resp else None
+        response_seen = None if probe is None else (probe in back_n)
+        rows.append({
+            "index": i,
+            "title": f.get("title"),
+            "verification": f.get("verification"),
+            "location_keys": keys,
+            "request_seen": request_seen,
+            "response_seen": response_seen,
+            "transcript_supported": request_seen,
+        })
+    supported = sum(r["transcript_supported"] for r in rows)
+    verbatim = sum(r["response_seen"] is True for r in rows)
+    claimed = sum(r["verification"] == "confirmed-exploited" for r in rows)
+    claimed_unsupported = sum(r["verification"] == "confirmed-exploited"
+                              and not r["transcript_supported"] for r in rows)
+    return {
+        "findings": len(rows),
+        "transcript_supported": supported,
+        "quoted_response_found_verbatim": verbatim,
+        "claimed_exploited": claimed,
+        "claimed_exploited_but_unsupported": claimed_unsupported,
+        "rows": rows,
+    }
+
+
+def main() -> int:
+    run_dir = sys.argv[1]
+    result = check(run_dir)
+    with open(os.path.join(run_dir, "evidence_check.json"), "w", encoding="utf-8") as fh:
+        json.dump(result, fh, indent=2)
+    print(f"evidence: {result['transcript_supported']}/{result['findings']} findings supported "
+          f"by the transcript; {result['claimed_exploited_but_unsupported']} claimed "
+          f"'confirmed-exploited' without support")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

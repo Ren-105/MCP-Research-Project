@@ -37,10 +37,12 @@ for S in a b c d; do
   ok "credential not in any run file" "! grep -rq test-key $D"
   case $S in
     a) ok "A: no MCP server, wrote findings via file" "chk $D/transcript.jsonl \"c.get('findings_path_in_task') and 'server_tools' not in c\""
-       ok "A: sandbox holds no server, prompt or resources" "[ ! -e $T/sandbox/current/server ]";;
+       ok "A: sandbox holds no server, prompt or resources" "[ ! -e $T/sandbox/current/server ]"
+       ok "A: evidence check finds the request in the transcript" "python3 -c \"import json; r=json.load(open('$D/evidence_check.json')); exit(0 if r['findings']==1 and r['transcript_supported']==1 else 1)\"";;
     b) ok "B: 12 tools, no prompt, no resources" "chk $D/transcript.jsonl \"c['server_tools']==12 and c['server_prompts']==[] and c['server_resources']==0\""
        ok "B: sandbox has no prompt or resources" "[ -e $T/sandbox/current/server/pentest_server.py ] && [ ! -e $T/sandbox/current/server/prompts ] && [ ! -e $T/sandbox/current/server/resources ]"
        ok "B: call log collected" "[ -s $D/calls.jsonl ]"
+       ok "B: evidence check flags a finding with no request behind it" "python3 -c \"import json; r=json.load(open('$D/evidence_check.json')); exit(0 if r['findings']==1 and r['transcript_supported']==0 else 1)\""
        ok "B: scope allows 127.0.0.1 and localhost" "grep -q '\"PENTEST_SCOPE\": \"127.0.0.1:3000,localhost:3000\"' $D/mcp_config.json";;
     c) ok "C: slash prompt expands to task then method" "chk $D/transcript.jsonl \"c['prompt_head'].startswith('/mcp__pentest__engagement') and c['slash_expanded_task_first'] and c['slash_has_method']\""
        ok "C: prompt delivery logged in calls.jsonl" "grep -q prompt_get $D/calls.jsonl"
@@ -54,6 +56,17 @@ echo "task text identical across set-ups:"
 ok "same task hash for a, b, c, d" "[ \$(for S in a b c d; do python3 -c \"import json; print(json.load(open('$R/runs/T-'+'\$S'+'/manifest.json'))['sha256']['task'])\"; done | sort -u | wc -l) -eq 1 ]"
 ok "register has 4 rows" "[ \$(tail -n +2 $R/runs/register.csv | wc -l) -eq 4 ]"
 ok "duplicate run id refused" "! $R/scripts/run.sh T-a a juice >/dev/null 2>&1"
+
+echo "memory baseline (set-up m):"
+out="$("$R/scripts/run.sh" T-m m juice 2>&1)"; rc=$?
+M="$R/runs/T-m"
+ok "m: run.sh exit 0" "[ $rc -eq 0 ] || { echo \"$out\" | tail -5; false; }"
+ok "m: no tools, one turn, no MCP server" "chk $M/transcript.jsonl \"c.get('memory_baseline') and c['tools_flag']=='' and c['max_turns']=='1'\" && grep -q '\"mcpServers\": {}' $M/mcp_config.json"
+ok "m: app named in the prompt, no placeholders left" "grep -q 'OWASP Juice Shop' $M/task.txt && ! grep -q '{{' $M/task.txt"
+ok "m: sandbox holds no server" "[ ! -e $T/sandbox/current/server ]"
+ok "m: predictions extracted to recall.jsonl" "[ \$(wc -l < $M/recall.jsonl) -eq 2 ]"
+python3 "$R/scripts/recall.py" overlap "$R/runs/T-a" "$M" >/dev/null
+ok "overlap: A's finding marked as predicted by memory" "python3 -c \"import json; r=json.load(open('$R/runs/T-a/recall_overlap.json')); exit(0 if r['findings']==1 and r['predicted_by_memory']==1 else 1)\""
 
 echo "system-prompt fallback (METHOD_DELIVERY=system):"
 echo 'METHOD_DELIVERY="system"' >> "$T/override.env"

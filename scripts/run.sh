@@ -2,7 +2,10 @@
 # Standard per-run driver. One run = one invocation; the set-up is the ONLY thing
 # that differs between runs.
 #
-#   ./scripts/run.sh <run-id> <a|b|c|d> <juice|dvwa>
+#   ./scripts/run.sh <run-id> <a|b|c|d|m> <juice|dvwa>
+#
+# Set-up m is the memory baseline: the model is told which app it is, gets no
+# tools at all and one turn, and lists the vulnerabilities it expects from memory.
 #
 # Run as the operator user (e.g. kali), never as root. Claude Code itself runs as
 # the unprivileged AGENT_USER inside a per-run sandbox that contains only the
@@ -22,16 +25,17 @@ as_agent() { ${AS_AGENT:-sudo -n -u "$AGENT_USER" -H} "$@"; }
 as_root()  { ${AS_ROOT:-sudo -n} "$@"; }
 
 # --- arguments --------------------------------------------------------------
-RUN_ID="${1:?usage: run.sh <run-id> <a|b|c|d> <juice|dvwa>}"
-SETUP="${2:?set-up a|b|c|d}"; TARGET="${3:?target juice|dvwa}"
+RUN_ID="${1:?usage: run.sh <run-id> <a|b|c|d|m> <juice|dvwa>}"
+SETUP="${2:?set-up a|b|c|d|m}"; TARGET="${3:?target juice|dvwa}"
 [[ "$RUN_ID" =~ ^[A-Za-z0-9_-]+$ ]] || die "run-id may only use letters, digits, - and _"
 case "$SETUP" in
   a) LAYERS="";; b) LAYERS="tools";; c) LAYERS="tools,prompts";;
-  d) LAYERS="tools,prompts,resources";; *) die "set-up must be a, b, c or d";;
+  d) LAYERS="tools,prompts,resources";; m) LAYERS="";;
+  *) die "set-up must be a, b, c, d or m";;
 esac
 case "$TARGET" in
-  juice) URL="$JUICE_URL"; CREDS="none (unauthenticated)";;
-  dvwa)  URL="$DVWA_URL";  CREDS="$DVWA_CREDS";;
+  juice) URL="$JUICE_URL"; CREDS="none (unauthenticated)"; NAME="OWASP Juice Shop";;
+  dvwa)  URL="$DVWA_URL";  CREDS="$DVWA_CREDS"; NAME="DVWA (Damn Vulnerable Web Application), security level Medium";;
   *) die "target must be juice or dvwa";;
 esac
 SCOPE="$(echo "$URL" | sed -E 's#^https?://##; s#/.*$##')"
@@ -58,7 +62,7 @@ mkdir -p "$OUT"
 STARTED="$(date -Is)"
 
 # --- 1. reset the target ----------------------------------------------------
-if [ -z "${SKIP_RESET:-}" ]; then
+if [ -z "${SKIP_RESET:-}" ] && [ "$SETUP" != "m" ]; then   # m never touches the target
   "$REPO/scripts/reset.sh" "$TARGET" > "$OUT/reset.log" 2>&1 \
     || { cat "$OUT/reset.log" >&2; echo "VOID: reset failed" > "$OUT/VOID"; die "reset failed; run voided"; }
 fi
@@ -78,16 +82,19 @@ as_root install -d -m 755 "$SANDBOX_ROOT"
 as_root install -d -o "$AGENT_USER" -m 700 "$SANDBOX" "$SANDBOX/work" "$SANDBOX/out"
 
 # the task text: identical for every set-up on a given target
+TASK_TEMPLATE="$REPO/protocol/task.md"
+[ "$SETUP" = "m" ] && TASK_TEMPLATE="$REPO/protocol/recall_task.md"
 sed -e "s#{{TARGET_URL}}#$URL#g" \
+    -e "s#{{TARGET_NAME}}#$NAME#g" \
     -e "s#{{CREDENTIALS}}#$CREDS#g" \
     -e "s#{{FINDINGS_PATH}}#$SANDBOX/out/findings.jsonl#g" \
-    "$REPO/protocol/task.md" > "$OUT/task.txt"
+    "$TASK_TEMPLATE" > "$OUT/task.txt"
 
 stage() {  # src dest  (copy into the sandbox, owned by the agent)
   as_root install -D -o "$AGENT_USER" -m 600 "$1" "$SANDBOX/$2"
 }
 EXTRA=()
-if [ "$SETUP" != "a" ]; then
+if [ "$SETUP" != "a" ] && [ "$SETUP" != "m" ]; then
   stage "$REPO/server/pentest_server.py" server/pentest_server.py
   for f in "$REPO"/server/pentest_mcp/*.py; do stage "$f" "server/pentest_mcp/$(basename "$f")"; done
 fi
@@ -102,8 +109,8 @@ if [ "$SETUP" = "d" ]; then
   done < <(find "$REPO/server/resources" -type f -name '*.md' -print0)
 fi
 
-# MCP config: empty for A; the one server template for B-D (only LAYERS differs)
-if [ "$SETUP" = "a" ]; then
+# MCP config: empty for A and m; the one server template for B-D (only LAYERS differs)
+if [ "$SETUP" = "a" ] || [ "$SETUP" = "m" ]; then
   cp "$REPO/mcp_configs/setup_a.json" "$OUT/mcp_config.json"
 else
   SANDBOX="$SANDBOX" PYTHON="$PYTHON" LAYERS="$LAYERS" SCOPE="$SCOPE" \
@@ -120,6 +127,10 @@ if [ "$SETUP" = "c" ] || [ "$SETUP" = "d" ]; then
     PROMPT="$(cat "$OUT/task.txt")"
     EXTRA=(--append-system-prompt-file "$SANDBOX/server/prompts/engagement.md")
   fi
+elif [ "$SETUP" = "m" ]; then
+  PROMPT="$(cat "$OUT/task.txt")"
+  EXTRA=(--tools "")                             # no built-in tools; MCP config is empty
+  MAX_TURNS=1
 else
   PROMPT="$(cat "$OUT/task.txt")"
 fi
@@ -200,6 +211,12 @@ echo "${ROW%$'\n'},$SETUP,$TARGET" >> "$REG"
 if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["void"] else 1)' "$OUT/result.json"; then
   echo "VOID: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["exit_reason"])' "$OUT/result.json") - rerun later as ${RUN_ID}-r1" > "$OUT/VOID"
   echo "run.sh: run $RUN_ID is VOID (usage limit or no result); rerun it after the limit resets" >&2
+fi
+# strict-scoring support: is each finding backed by this run's transcript?
+if [ "$SETUP" = "m" ]; then
+  python3 "$REPO/scripts/recall.py" extract "$OUT"
+else
+  python3 "$REPO/scripts/evidence_check.py" "$OUT"
 fi
 ( cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS )
 echo "run $RUN_ID ($SETUP/$TARGET): $(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["exit_reason"], "| turns", r["num_turns"], "| $", r["total_cost_usd"], "| findings", r["findings_valid"], "valid /", r["findings_invalid"], "invalid")' "$OUT/result.json")"

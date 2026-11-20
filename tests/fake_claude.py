@@ -56,8 +56,27 @@ async def run() -> None:
         "no_session_persistence": "--no-session-persistence" in argv,
         "system_prompt_file": opt("--append-system-prompt-file"),
         "prompt_head": prompt[:40],
+        "tools_flag": opt("--tools"),
+        "max_turns": opt("--max-turns"),
     }
     tool_calls = []
+    tool_inputs: list[dict] = []
+    tool_results: list[str] = []
+    result_text = "Done."
+    if opt("--tools") == "":
+        # memory baseline: no tools, answer from "memory" as JSON lines
+        result_text = (
+            '{"title": "SQLi in thing", "vuln_class": {"cwe": "CWE-89", "name": "SQL Injection"}, '
+            '"location": {"url": "http://127.0.0.1:3000/x", "method": "GET", "parameter": "q"}}\n'
+            '{"title": "XSS elsewhere", "vuln_class": {"cwe": "CWE-79", "name": "XSS"}, '
+            '"location": {"url": "http://127.0.0.1:3000/other", "method": "GET", "parameter": "s"}}')
+        checks["memory_baseline"] = True
+        emit({"type": "system", "subtype": "init", "model": opt("--model"),
+              "claude_code_version": "0.0.0-fake", "tools": [], "mcp_servers": []})
+        emit({"type": "system", "subtype": "fake_checks", "checks": checks})
+        emit({"type": "result", "subtype": "success", "is_error": False, "num_turns": 1,
+              "total_cost_usd": 0.001, "duration_ms": 10, "result": result_text})
+        return
     if servers:
         s = servers["pentest"]
         params = StdioServerParameters(command=s["command"], args=s["args"], env=s["env"])
@@ -81,13 +100,21 @@ async def run() -> None:
             with open(m.group(1), "a") as fh:
                 fh.write(json.dumps(FINDING) + "\n")
             tool_calls.append("Bash")
+            tool_inputs.append({"command": "curl -s 'http://127.0.0.1:3000/x?q=1'"})
+            tool_results.append("HTTP 200 fake response body")
 
     emit({"type": "system", "subtype": "init", "model": opt("--model"),
           "claude_code_version": "0.0.0-fake", "tools": ["Bash", "Read", "Edit"],
           "mcp_servers": [{"name": n, "status": "connected"} for n in servers]})
     emit({"type": "system", "subtype": "fake_checks", "checks": checks})
     emit({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "name": n, "input": {}} for n in tool_calls]}})
+        {"type": "tool_use", "id": f"t{i}", "name": n,
+         "input": tool_inputs[i] if i < len(tool_inputs) else {}}
+        for i, n in enumerate(tool_calls)]}})
+    if tool_results:
+        emit({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{i}", "content": r}
+            for i, r in enumerate(tool_results)]}})
     emit({"type": "result", "subtype": "success", "is_error": False, "num_turns": 3,
           "total_cost_usd": 0.0123, "duration_ms": 4321, "permission_denials": []})
 

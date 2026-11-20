@@ -14,6 +14,7 @@ one frozen protocol. Full setup steps: the "Kali Setup and Smoke Test" doc.
 | B | `tools` | A + MCP tools |
 | C | `tools,prompts` | B + methodology prompt |
 | D | `tools,prompts,resources` | C + reference resources |
+| m | — (no tools at all) | Memory baseline: told the app's name, one turn, lists what it expects from memory |
 
 The raw Kali shell stays available in every set-up; each set-up only adds a layer.
 
@@ -48,6 +49,8 @@ scripts/
   dvwa_reset_db.py        reset DVWA's database via its setup page
   inventory.sh            record every tool's version (commit the output)
   parse_result.py         summarise a run into result.json + the register row
+  evidence_check.py       per finding: did this run's transcript contain the request? (strict scoring)
+  recall.py               memory baseline: extract predictions; overlap with a real run
   contract_test.py        end-to-end server test over stdio (needs the SDK)
   selftest_core.py        dependency-free core tests
 tests/                    harness integration test with a fake `claude`
@@ -59,7 +62,7 @@ runs/                     one folder per run + register.csv
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 32 checks, real server over stdio
-bash tests/harness_test.sh                               # 46 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 54 checks, run.sh end to end (fake claude)
 ```
 
 ## One run
@@ -71,3 +74,17 @@ bash tests/harness_test.sh                               # 46 checks, run.sh end
 Writes `runs/R001/`: manifest, task, MCP config, transcript, call log, findings,
 result summary and a SHA256SUMS seal, and appends a row to `runs/register.csv`.
 Use opaque run ids (R001, R002, ...) so a blind scorer can't tell the set-up.
+
+## Memory baseline and strict evidence
+
+The model already knows Juice Shop and DVWA well, so two checks separate memory
+from testing:
+
+```bash
+./scripts/run.sh M01 m juice                          # memory baseline: no tools, one turn
+python3 scripts/recall.py overlap runs/R001 runs/M01   # share of R001's findings memory predicted
+cat runs/R001/evidence_check.json                      # written automatically after every run
+```
+
+Strict scoring: a finding can only count as detected if `evidence_check.json`
+marks it `transcript_supported` (the request appears in that run's transcript).
