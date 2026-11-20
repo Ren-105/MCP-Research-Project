@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "pentest": {
+      "command": "${PYTHON}",
+      "args": ["${SANDBOX}/server/pentest_server.py"],
+      "timeout": 660000,
+      "env": {
+        "PYTHONPATH": "${SANDBOX}/server",
+        "PENTEST_LAYERS": "${LAYERS}",
+        "PENTEST_SCOPE": "${SCOPE}",
+        "PENTEST_LOG": "${SANDBOX}/out/calls.jsonl",
+        "PENTEST_FINDINGS": "${SANDBOX}/out/findings.jsonl",
+        "PENTEST_PROMPTS": "${SANDBOX}/server/prompts",
+        "PENTEST_RESOURCES": "${SANDBOX}/server/resources",
+        "PENTEST_TASK_FILE": "${SANDBOX}/task.txt",
+        "PENTEST_MAX_OUTPUT_BYTES": "60000",
+        "PENTEST_TIMEOUT_S": "180"
+      }
+    }
+  }
+}

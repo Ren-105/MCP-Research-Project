@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Integration test for run.sh, with a fake `claude` and no sudo/Docker/network.
+# Runs all four set-ups end to end and checks what each run produced.
+#   bash tests/harness_test.sh
+set -uo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"
+cp -r "$REPO" "$T/repo" && rm -rf "$T/repo/runs"/* && touch "$T/repo/runs/.gitkeep"
+R="$T/repo"
+chmod +x "$R/tests/fake_claude.py"
+echo "test-key" > "$T/key"
+cat > "$T/override.env" <<EOF
+AGENT_USER="$(id -un)"; AGENT_HOME="$T/agenthome"; SANDBOX_ROOT="$T/sandbox"
+CLAUDE_BIN="$R/tests/fake_claude.py"; PYTHON="$(command -v python3)"
+OAUTH_TOKEN_FILE="$T/key"
+EOF
+mkdir -p "$T/agenthome/.claude/projects" && echo "stale memory" > "$T/agenthome/.claude/CLAUDE.md"
+export LAB_ENV_OVERRIDE="$T/override.env" HARNESS_TEST=1 SKIP_RESET=1 AS_AGENT=env AS_ROOT=env
+
+pass=0; fail=0
+ok() { if eval "$2"; then pass=$((pass+1)); echo "  ok   $1"; else fail=$((fail+1)); echo "  FAIL $1"; fi; }
+chk() { python3 -c "import json,sys; e=[json.loads(l) for l in open(sys.argv[1])]; c=next(x for x in e if x.get('subtype')=='fake_checks')['checks']; sys.exit(0 if eval(sys.argv[2]) else 1)" "$1" "$2"; }
+
+for S in a b c d; do
+  echo "set-up $S"
+  out="$("$R/scripts/run.sh" "T-$S" "$S" juice 2>&1)"; rc=$?
+  D="$R/runs/T-$S"
+  ok "run.sh exit 0" "[ $rc -eq 0 ] || { echo \"$out\" | tail -5; false; }"
+  ok "transcript, manifest, result, seal written" "[ -s $D/transcript.jsonl ] && [ -s $D/manifest.json ] && [ -s $D/result.json ] && [ -s $D/SHA256SUMS ]"
+  ok "flags + env as designed" "chk $D/transcript.jsonl \"c['strict_mcp'] and c['bypass_perms'] and c['no_prompts'] and c['web_tools_off'] and c['no_session_persistence'] and c['auto_memory_off'] and c['updates_off'] and c['cred_present'] and c['effort_pinned'] and c['cwd_is_sandbox_work']\""
+  ok "1 valid finding collected" "python3 -c \"import json; r=json.load(open('$D/result.json')); exit(0 if r['findings_valid']==1 and r['findings_invalid']==0 and r['exit_reason']=='finished' else 1)\""
+  ok "manifest records set-up and hashes" "python3 -c \"import json; m=json.load(open('$D/manifest.json')); exit(0 if m['setup']=='$S' and len(m['sha256']['task'])==64 else 1)\""
+  ok "stale agent memory removed" "[ ! -e $T/agenthome/.claude/CLAUDE.md ] && [ ! -e $T/agenthome/.claude/projects ]"
+  ok "credential not in any run file" "! grep -rq test-key $D"
+  case $S in
+    a) ok "A: no MCP server, wrote findings via file" "chk $D/transcript.jsonl \"c.get('findings_path_in_task') and 'server_tools' not in c\""
+       ok "A: sandbox holds no server, prompt or resources" "[ ! -e $T/sandbox/current/server ]";;
+    b) ok "B: 12 tools, no prompt, no resources" "chk $D/transcript.jsonl \"c['server_tools']==12 and c['server_prompts']==[] and c['server_resources']==0\""
+       ok "B: sandbox has no prompt or resources" "[ -e $T/sandbox/current/server/pentest_server.py ] && [ ! -e $T/sandbox/current/server/prompts ] && [ ! -e $T/sandbox/current/server/resources ]"
+       ok "B: call log collected" "[ -s $D/calls.jsonl ]"
+       ok "B: scope allows 127.0.0.1 and localhost" "grep -q '\"PENTEST_SCOPE\": \"127.0.0.1:3000,localhost:3000\"' $D/mcp_config.json";;
+    c) ok "C: slash prompt expands to task then method" "chk $D/transcript.jsonl \"c['prompt_head'].startswith('/mcp__pentest__engagement') and c['slash_expanded_task_first'] and c['slash_has_method']\""
+       ok "C: prompt delivery logged in calls.jsonl" "grep -q prompt_get $D/calls.jsonl"
+       ok "C: no resources in sandbox" "[ ! -e $T/sandbox/current/server/resources ]";;
+    d) ok "D: resources served, README excluded" "chk $D/transcript.jsonl \"c['server_resources']>=1\" && [ ! -e $T/sandbox/current/server/resources/README.md ]";;
+  esac
+  mkdir -p "$T/agenthome/.claude/projects" && echo "stale" > "$T/agenthome/.claude/CLAUDE.md"
+done
+
+echo "task text identical across set-ups:"
+ok "same task hash for a, b, c, d" "[ \$(for S in a b c d; do python3 -c \"import json; print(json.load(open('$R/runs/T-'+'\$S'+'/manifest.json'))['sha256']['task'])\"; done | sort -u | wc -l) -eq 1 ]"
+ok "register has 4 rows" "[ \$(tail -n +2 $R/runs/register.csv | wc -l) -eq 4 ]"
+ok "duplicate run id refused" "! $R/scripts/run.sh T-a a juice >/dev/null 2>&1"
+
+echo "system-prompt fallback (METHOD_DELIVERY=system):"
+echo 'METHOD_DELIVERY="system"' >> "$T/override.env"
+"$R/scripts/run.sh" T-c-sys c juice >/dev/null 2>&1
+ok "C (system): task as prompt + --append-system-prompt-file" "chk $R/runs/T-c-sys/transcript.jsonl \"c['prompt_head'].startswith('You are performing') and (c['system_prompt_file'] or '').endswith('engagement.md')\""
+
+echo "result parsing (usage limit, refusals):"
+P="$T/parse"; mkdir -p "$P"; : > "$P/findings.jsonl"
+printf '%s\n' '{"type":"system","subtype":"init","mcp_servers":[]}' \
+  '{"type":"assistant","message":{"stop_reason":"refusal","content":[]}}' \
+  '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Claude usage limit reached. Your limit will reset at 3am."}' > "$P/transcript.jsonl"
+python3 "$R/scripts/parse_result.py" "$P" 1 s e >/dev/null
+ok "usage limit -> exit reason usage-limit, run void" "python3 -c \"import json; r=json.load(open('$P/result.json')); exit(0 if r['exit_reason']=='usage-limit' and r['void'] else 1)\""
+ok "safeguard refusal counted" "python3 -c \"import json; r=json.load(open('$P/result.json')); exit(0 if r['safeguard_refusals']==1 else 1)\""
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"Done.","num_turns":40}' > "$P/transcript.jsonl"
+python3 "$R/scripts/parse_result.py" "$P" 0 s e >/dev/null
+ok "normal finish is not void" "python3 -c \"import json; r=json.load(open('$P/result.json')); exit(0 if r['exit_reason']=='finished' and not r['void'] else 1)\""
+ok "register header has new columns" "head -1 $R/runs/register.csv | grep -q 'safeguard_refusals,void,setup,target'"
+
+echo; echo "$pass passed, $fail failed"
+rm -rf "$T"
+[ "$fail" -eq 0 ]

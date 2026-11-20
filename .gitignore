@@ -1,0 +1,11 @@
+# Run artefacts (large; regenerated per run). Keep the register/analysis, not raw runs.
+runs/*/
+!runs/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Rendered per-run configs
+runs/**/mcp_config.json

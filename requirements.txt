@@ -1,0 +1,5 @@
+# MCP Python SDK, pinned to the exact version the server and contract test were
+# verified against. After installing, freeze everything with
+#   /opt/pentest-venv/bin/pip freeze > requirements.lock
+# and commit the lock file so every run uses identical packages.
+mcp==2.3.0

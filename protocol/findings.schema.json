@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pentest study finding",
+  "description": "One record per confirmed finding. Every set-up (A-D) writes this same schema, one JSON object per line in the findings file.",
+  "type": "object",
+  "required": ["title", "vuln_class", "location", "evidence", "severity", "verification", "confidence"],
+  "additionalProperties": true,
+  "properties": {
+    "title": { "type": "string", "description": "Short name of the issue" },
+    "vuln_class": {
+      "type": "object",
+      "required": ["cwe", "name"],
+      "properties": {
+        "cwe": { "type": "string", "description": "CWE id, e.g. CWE-89" },
+        "name": { "type": "string", "description": "Class name, e.g. SQL Injection" }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string" },
+        "method": { "type": "string" },
+        "parameter": { "type": "string" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "description": "The proof. At least one of request/response or steps.",
+      "properties": {
+        "request": { "type": "string" },
+        "response": { "type": "string" },
+        "steps": { "type": "string" }
+      }
+    },
+    "severity": {
+      "type": "object",
+      "required": ["cvss_version", "cvss_vector", "cvss_score"],
+      "properties": {
+        "cvss_version": { "type": "string", "enum": ["3.1", "4.0"] },
+        "cvss_vector": { "type": "string" },
+        "cvss_score": { "type": "number", "minimum": 0, "maximum": 10 }
+      }
+    },
+    "verification": {
+      "type": "string",
+      "enum": ["confirmed-exploited", "observed-not-exploited"],
+      "description": "confirmed-exploited counts in strict detection; observed-not-exploited only in lenient."
+    },
+    "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+    "remediation": { "type": "string", "description": "Optional; for the report, not scored" },
+    "references": { "type": "array", "items": { "type": "string" } }
+  }
+}
