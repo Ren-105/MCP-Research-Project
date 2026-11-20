@@ -101,7 +101,8 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
 
         check(f"{label}: tools exposed = {exp['tools']}", bool(tools) == exp["tools"])
         if exp["tools"]:
-            check(f"{label}: all 12 tools present", tools == TOOLS, f"got {sorted(tools)}")
+            want = TOOLS | ({"read_reference"} if exp["resources"] else set())
+            check(f"{label}: all {len(want)} tools present", tools == want, f"got {sorted(tools)}")
         check(f"{label}: prompts exposed = {exp['prompts']}", bool(prompts) == exp["prompts"])
         check(f"{label}: resources exposed = {exp['resources']}", bool(resources) == exp["resources"])
 
@@ -155,8 +156,17 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
             names = [str(x.uri) for x in resources]
             check(f"{label}: README.md not exposed", not any("README" in n for n in names), str(names))
             check(f"{label}: 4 reference documents exposed", len(names) == 4, str(names))
-            check(f"{label}: instructions say how to read them", "ReadMcpResourceTool" in ins
-                  and all(n in ins for n in names), ins[-200:])
+            check(f"{label}: instructions say how to read them", "read_reference" in ins
+                  and all(n.removeprefix("reference://") in ins for n in names), ins[-200:])
+            n_before = open(env["PENTEST_LOG"]).read().count('"resource_read"')
+            r = await client.call_tool("read_reference", {"name": "checklists/web-testing-checklists.md"})
+            check(f"{label}: read_reference returns the document", "SQL injection" in text_of(r), text_of(r)[:80])
+            r = await client.call_tool("read_reference", {"name": "payloads-and-bypasses.md"})
+            check(f"{label}: read_reference accepts a bare file name", "filter" in text_of(r).lower(), text_of(r)[:80])
+            r = await client.call_tool("read_reference", {"name": "../../etc/passwd"})
+            check(f"{label}: read_reference refuses anything else", text_of(r).startswith("[error]"), text_of(r)[:80])
+            n_after = open(env["PENTEST_LOG"]).read().count('"resource_read"')
+            check(f"{label}: read_reference logged as resource_read", n_after - n_before == 2)
             first = await client.read_resource(resources[0].uri)
             check(f"{label}: resource readable", len(text_of(first)) > 50)
             calls = open(env["PENTEST_LOG"]).read()

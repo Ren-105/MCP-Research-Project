@@ -82,7 +82,9 @@ agent never used the tools under that setting. From update 7:
 - tool descriptions say what each tool is for and what it adds over raw shell;
 - http_request keeps a cookie session and returns redirects; sql_test reuses
   that session;
-- the methodology prompt (C/D) names the tool for each phase.
+- the methodology prompt (C/D) names the tool for each phase;
+- D only: a `read_reference` tool returns D's reference documents (Claude Code's own
+  resource tools are deferred behind tool search, so D never opened them in SMOKE08).
 Set-up A and the task text are unchanged.
 
 ## Network isolation
@@ -99,7 +101,7 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
-/opt/pentest-venv/bin/python scripts/contract_test.py    # 49 checks, real server over stdio
+/opt/pentest-venv/bin/python scripts/contract_test.py    # 53 checks, real server over stdio
 bash tests/harness_test.sh                               # 74 checks, run.sh end to end (fake claude)
 ```
 
