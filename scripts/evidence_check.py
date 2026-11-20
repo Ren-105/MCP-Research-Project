@@ -5,8 +5,12 @@ For every finding in <run-dir>/findings.jsonl it checks the run's transcript:
 
   request_seen   the finding's location (URL path, or the parameter when the path
                  is just "/") appears in a command or tool call the agent made
-  response_seen  a distinctive line from the finding's quoted response appears in
-                 what a tool actually returned (None when no response was quoted)
+  response_seen  the finding's quoted response came back from a tool: at least 60%
+                 of its distinctive tokens (whitespace-separated pieces of 8+
+                 characters, HTML tags removed) appear in what tools returned.
+                 Tolerates the agent's "..." elisions, dropped tags and spacing
+                 changes; a made-up quote fails because its values are not there.
+                 None when no response was quoted or it has no distinctive token.
 
 A finding is "transcript-supported" when request_seen is true. Under the strict
 scoring rule only transcript-supported findings can count as detected; the rest
@@ -90,25 +94,34 @@ def location_keys(finding: dict) -> list[str]:
     return keys
 
 
-def distinctive_line(response: str) -> str | None:
-    lines = [ln.strip() for ln in str(response).splitlines() if len(ln.strip()) >= 20]
-    if not lines:
-        return None
-    best = max(lines, key=len)
-    return _norm(best)[:60]
+TAG = re.compile(r"<[^>]{0,200}>")
+ELLIPSIS = re.compile(r"\.\.\.+|\u2026")
+
+
+def _flat(s: str) -> str:
+    """Tags out, then all whitespace out, lower case: '<pre>a b\n</pre>' -> 'ab'."""
+    return re.sub(r"\s+", "", TAG.sub(" ", unquote(s))).lower()
+
+
+def response_tokens(response: str) -> list[str]:
+    text = ELLIPSIS.sub(" ", TAG.sub(" ", unquote(str(response))))
+    toks = [t.strip("'\"`,;()[]{}") for t in text.split()]
+    return list(dict.fromkeys(t.lower() for t in toks if len(t) >= 8))
 
 
 def check(run_dir: str) -> dict:
     events = read_jsonl(os.path.join(run_dir, "transcript.jsonl"))
     sent, back = transcript_corpora(events)
-    sent_n, back_n = _norm(sent), _norm(back)
+    sent_n, back_f = _norm(sent), _flat(back)
     rows = []
     for i, f in enumerate(read_jsonl(os.path.join(run_dir, "findings.jsonl"))):
         keys = location_keys(f)
         request_seen = bool(keys) and any(_norm(k) in sent_n for k in keys)
         resp = (f.get("evidence") or {}).get("response")
-        probe = distinctive_line(resp) if resp else None
-        response_seen = None if probe is None else (probe in back_n)
+        toks = response_tokens(resp) if resp else []
+        found = sum(_flat(t) in back_f for t in toks)
+        response_match = round(found / len(toks), 2) if toks else None
+        response_seen = None if response_match is None else response_match >= 0.6
         claimed = f.get("verification")
         if not request_seen:
             scored = "unsupported"
@@ -123,6 +136,7 @@ def check(run_dir: str) -> dict:
             "location_keys": keys,
             "request_seen": request_seen,
             "response_seen": response_seen,
+            "response_match": response_match,
             "transcript_supported": request_seen,
             "scored_verification": scored,
             "needs_manual_check": scored != claimed and request_seen,

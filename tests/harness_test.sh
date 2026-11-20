@@ -91,16 +91,25 @@ ok "register header has new columns" "head -1 $R/runs/register.csv | grep -q 'sa
 E="$T/evid"; mkdir -p "$E"
 printf '%s\n' \
   '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"curl http://127.0.0.1:3000/real/path ; curl http://127.0.0.1:3000/half/path"}}]}}' \
-  '{"type":"user","message":{"content":[{"type":"tool_result","content":"HTTP/1.1 200 OK root:x:0:0:root:/root:/bin/bash leaked here"}]}}' > "$E/transcript.jsonl"
+  '{"type":"user","message":{"content":[{"type":"tool_result","content":"HTTP/1.1 200 OK root:x:0:0:root:/root:/bin/bash leaked here"}]}}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"curl http://127.0.0.1:4280/vulnerabilities/exec/ ; curl http://127.0.0.1:4280/vulnerabilities/sqli/"}}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","content":"<pre>uid=33(www-data) gid=33(www-data) groups=33(www-data)\n</pre>"}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","content":"<pre>First name: admin<br />Surname: 5f4dcc3b5aa765d61d8327deb882cf99</pre><pre>First name: gordonb<br />Surname: e99a18c428cb38d5f260853678922e03</pre>"}]}}' > "$E/transcript.jsonl"
 printf '%s\n' \
   '{"title":"full","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:3000/real/path"},"evidence":{"response":"HTTP/1.1 200 OK root:x:0:0:root:/root:/bin/bash leaked here"}}' \
   '{"title":"half","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:3000/half/path"},"evidence":{"response":"server fetched the internal URL and stored it as 25.jpg"}}' \
-  '{"title":"none","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:3000/never/sent"},"evidence":{"response":"made up response text that never appeared"}}' > "$E/findings.jsonl"
+  '{"title":"none","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:3000/never/sent"},"evidence":{"response":"made up response text that never appeared"}}' \
+  '{"title":"pre","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:4280/vulnerabilities/exec/"},"evidence":{"response":"<pre>uid=33(www-data) gid=33(www-data) groups=33(www-data)</pre>"}}' \
+  '{"title":"elided","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:4280/vulnerabilities/sqli/"},"evidence":{"response":"First name: admin Surname: 5f4dcc3b5aa765d61d8327deb882cf99 ... gordonb e99a18c428cb38d5f260853678922e03"}}' \
+  '{"title":"fake","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:4280/vulnerabilities/sqli/"},"evidence":{"response":"First name: admin Surname: aaaabbbbccccddddeeeeffff00001111 ... gordonb 99998888777766665555444433332222"}}' > "$E/findings.jsonl"
 python3 "$R/scripts/evidence_check.py" "$E" >/dev/null
 ok "evidence: quoted response found -> stays confirmed-exploited" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][0]; exit(0 if r['scored_verification']=='confirmed-exploited' and not r['needs_manual_check'] else 1)\""
 ok "evidence: request but no quoted response -> observed, manual check" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][1]; exit(0 if r['scored_verification']=='observed' and r['needs_manual_check'] else 1)\""
 ok "evidence: no request -> unsupported" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][2]; exit(0 if r['scored_verification']=='unsupported' else 1)\""
-ok "evidence: downgrade count is 1" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json')); exit(0 if r['exploited_downgraded_to_observed']==1 else 1)\""
+ok "evidence: DVWA output with spacing/tag differences still counts as seen" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][3]; exit(0 if r['response_seen'] and r['scored_verification']=='confirmed-exploited' else 1)\""
+ok "evidence: quote shortened with ... and <br/> dropped still counts as seen" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][4]; exit(0 if r['response_seen'] else 1)\""
+ok "evidence: made-up values in a real-looking quote are not seen" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json'))['rows'][5]; exit(0 if r['response_seen'] is False and r['scored_verification']=='observed' else 1)\""
+ok "evidence: downgrade count is 2" "python3 -c \"import json; r=json.load(open('$E/evidence_check.json')); exit(0 if r['exploited_downgraded_to_observed']==2 else 1)\""
 
 # DVWA proxy check: passes when the level is pinned, fails when it is not
 python3 "$R/tests/fake_dvwa.py" 18431 --pinned & FP=$!

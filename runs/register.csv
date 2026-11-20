@@ -4,3 +4,4 @@ SMOKE02,2026-11-20T01:55:15-05:00,2026-11-20T01:58:52-05:00,finished,success,19,
 SMOKE05,2026-11-20T02:04:02-05:00,2026-11-20T02:04:58-05:00,finished,success,1,0.16556,0,0,none,0,0,False,m,juice
 SMOKE06,2026-11-20T02:10:14-05:00,2026-11-20T02:10:42-05:00,finished,success,1,0.0782562,0,0,none,0,0,False,m,dvwa
 SMOKE03,2026-11-20T02:10:42-05:00,2026-11-20T02:18:12-05:00,finished,success,41,1.601992,30,0,pentest=connected,40,0,False,c,dvwa
+SMOKE04,2026-11-20T02:59:42-05:00,2026-11-20T03:09:11-05:00,finished,success,73,2.2579975999999995,29,0,pentest=connected,72,0,False,d,dvwa
