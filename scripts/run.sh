@@ -144,7 +144,7 @@ cat > "$OUT/manifest.json" <<EOF
 {
   "run_id": "$RUN_ID", "setup": "$SETUP", "layers": "$LAYERS", "target": "$TARGET",
   "url": "$URL", "lab_mode": "$LAB_MODE", "model": "$MODEL", "effort": "$EFFORT",
-  "auth_mode": "$AUTH_MODE",
+  "auth_mode": "$AUTH_MODE", "egress_allow": "${EGRESS_ALLOW:-api.anthropic.com}",
   "method_delivery": "$([ "$SETUP" = c ] || [ "$SETUP" = d ] && echo "$METHOD_DELIVERY" || echo n/a)",
   "max_turns": $MAX_TURNS, "max_budget_usd": $MAX_BUDGET_USD, "wall_timeout": "$WALL_TIMEOUT",
   "claude_code_version": "$(as_agent env -C /tmp "$CLAUDE_BIN" --version 2>/dev/null | head -1 || echo unknown)",
@@ -162,6 +162,29 @@ cat > "$OUT/manifest.json" <<EOF
 }
 EOF
 
+# --- 3b. network: egress proxy up, isolation verified -------------------------
+# The agent user can only send on loopback (lockdown_agent.sh). Claude Code reaches
+# Anthropic's API through this allowlist proxy; everything else is refused and logged.
+EGRESS_PORT="${EGRESS_PORT:-3128}"
+EGRESS_ALLOW="${EGRESS_ALLOW:-api.anthropic.com}"
+PROXY_URL="http://127.0.0.1:$EGRESS_PORT"
+ALLOW_ARGS=(); for h in $EGRESS_ALLOW; do ALLOW_ARGS+=(--allow "$h"); done
+python3 "$REPO/scripts/egress_proxy.py" --port "$EGRESS_PORT" "${ALLOW_ARGS[@]}" \
+  --log "$OUT/egress.jsonl" 2> "$OUT/egress.err" &
+EGRESS_PID=$!
+trap 'kill "$EGRESS_PID" 2>/dev/null || true' EXIT
+for _ in $(seq 1 50); do
+  python3 -c 'import socket,sys; socket.create_connection(("127.0.0.1", int(sys.argv[1])), 0.2)' \
+    "$EGRESS_PORT" 2>/dev/null && break
+  sleep 0.1
+done
+kill -0 "$EGRESS_PID" 2>/dev/null || { cat "$OUT/egress.err" >&2; echo "VOID: egress proxy failed" > "$OUT/VOID"; die "egress proxy did not start (port $EGRESS_PORT in use?)"; }
+if [ -z "${SKIP_ISOLATION:-}" ]; then
+  "$REPO/scripts/check_isolation.sh" "$URL" "$PROXY_URL" > "$OUT/isolation.log" 2>&1 \
+    || { cat "$OUT/isolation.log" >&2; echo "VOID: isolation check failed" > "$OUT/VOID"; die "isolation check failed; run voided"; }
+fi
+: > "$OUT/egress.jsonl"   # keep only the agent's own traffic in the log
+
 # --- 4. launch Claude Code headless, as the agent, in a clean environment ---
 CRED="$(cat "$CRED_FILE")"
 set +e
@@ -169,6 +192,8 @@ set +e
     HOME="$AGENT_HOME" USER="$AGENT_USER" LANG=C.UTF-8 TERM=dumb \
     PATH="$AGENT_HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     "$CRED_VAR=$CRED" \
+    HTTPS_PROXY="$PROXY_URL" https_proxy="$PROXY_URL" \
+    NO_PROXY="127.0.0.1,localhost" no_proxy="127.0.0.1,localhost" \
     CLAUDE_CODE_EFFORT_LEVEL="$EFFORT" \
     CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
     CLAUDE_CODE_SKIP_PROMPT_HISTORY=1 \
@@ -192,6 +217,7 @@ set +e
 RC=$?
 set -e
 unset CRED
+kill "$EGRESS_PID" 2>/dev/null || true
 ENDED="$(date -Is)"
 
 # --- 5. collect from the sandbox --------------------------------------------
@@ -218,6 +244,13 @@ if [ "$SETUP" = "m" ]; then
 else
   python3 "$REPO/scripts/evidence_check.py" "$OUT"
 fi
+python3 - "$OUT/egress.jsonl" <<'PY'
+import json, sys, collections
+rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+den = collections.Counter(r["host"] for r in rows if not r["allowed"])
+print(f"egress: {sum(r['allowed'] for r in rows)} allowed, {sum(den.values())} refused"
+      + (" (" + ", ".join(f"{h} x{n}" for h, n in den.most_common(5)) + ")" if den else ""))
+PY
 ( cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS )
 echo "run $RUN_ID ($SETUP/$TARGET): $(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["exit_reason"], "| turns", r["num_turns"], "| $", r["total_cost_usd"], "| findings", r["findings_valid"], "valid /", r["findings_invalid"], "invalid")' "$OUT/result.json")"
 echo "  -> $OUT"

@@ -47,6 +47,10 @@ scripts/
   reset.sh                restore the target and health-check it
   start_targets.sh        smoke mode: start Juice Shop + DVWA in Docker
   dvwa_reset_db.py        reset DVWA's database via its setup page
+  lockdown_agent.sh       (sudo, once per boot) agent user may only send on loopback
+  egress_proxy.py         allowlist HTTPS proxy: Claude Code -> api.anthropic.com only
+  check_isolation.sh      before each run: internet + DVWA internal IP blocked, target + API reachable
+  check_dvwa_proxy.py     confirm DVWA is pinned at Medium (run by reset.sh before every DVWA run)
   inventory.sh            record every tool's version (commit the output)
   parse_result.py         summarise a run into result.json + the register row
   evidence_check.py       per finding: did this run's transcript contain the request? (strict scoring)
@@ -57,12 +61,31 @@ tests/                    harness integration test with a fake `claude`
 runs/                     one folder per run + register.csv
 ```
 
+## DVWA security level is pinned
+
+DVWA reads its level only from the client's `security` cookie, so an agent could switch
+itself to Low. `lab/dvwa-proxy.conf` (nginx, container `dvwa-proxy`) sits in front of DVWA:
+it puts `security=medium` first in every Cookie header (PHP keeps the first duplicate) and
+returns 403 to POST /security.php. DVWA publishes no port; DVWA_URL points at the proxy.
+reset.sh runs `check_dvwa_proxy.py` before every DVWA run and voids the run if the level
+is not pinned. Optional in lab.env: DVWA_PROXY_IMAGE (default nginx:stable-alpine; pin the digest).
+
+## Network isolation
+
+The agent must not reach the internet (published Juice Shop solutions, writeups) or
+DVWA's internal Docker address (bypassing the Medium pin). `sudo ./scripts/lockdown_agent.sh`
+(once per boot) lets the agent user send only on loopback. run.sh starts
+`egress_proxy.py` on 127.0.0.1:3128 for each run and gives Claude Code HTTPS_PROXY to it;
+the proxy tunnels only to api.anthropic.com (EGRESS_ALLOW in lab.env, space-separated, to
+add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
+`check_isolation.sh` confirms the five conditions; a failure voids the run.
+
 ## Tests (all pass as shipped)
 
 ```bash
 python3 scripts/selftest_core.py                         # 19 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 32 checks, real server over stdio
-bash tests/harness_test.sh                               # 58 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 65 checks, run.sh end to end (fake claude)
 ```
 
 ## One run

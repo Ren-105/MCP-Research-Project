@@ -33,6 +33,7 @@ if [ "$LAB_MODE" = "smoke" ]; then
     docker restart juice-shop >/dev/null          # Juice Shop rebuilds its data on start
   else
     docker restart dvwa >/dev/null
+    docker restart dvwa-proxy >/dev/null        # pins security=medium (lab/dvwa-proxy.conf)
   fi
 else
   echo "[reset] lab mode: reverting snapshots"
@@ -48,11 +49,14 @@ wait_for "$PROBE" || { echo "[reset] target not responding" >&2; exit 1; }
 if [ "$TARGET" = "dvwa" ]; then
   sleep 3
   "$REPO/scripts/dvwa_reset_db.py" "$DVWA_URL" || { echo "[reset] DVWA DB reset failed" >&2; exit 1; }
+  "$REPO/scripts/check_dvwa_proxy.py" "$DVWA_URL" \
+    || { echo "[reset] DVWA is not pinned at medium; is dvwa-proxy running?" >&2; exit 1; }
 fi
 
 # record exactly which image is running
 if [ "$LAB_MODE" = "smoke" ]; then
   c=$([ "$TARGET" = "juice" ] && echo juice-shop || echo dvwa)
   echo "[reset] image $(docker inspect --format '{{.Image}}' "$c")"
+  [ "$TARGET" = "dvwa" ] && echo "[reset] proxy $(docker inspect --format '{{.Image}}' dvwa-proxy)"
 fi
 echo "[reset] OK $TARGET"
