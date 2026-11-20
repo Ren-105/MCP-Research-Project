@@ -48,7 +48,7 @@ for S in a b c d; do
     c) ok "C: slash prompt expands to task then method" "chk $D/transcript.jsonl \"c['prompt_head'].startswith('/mcp__pentest__engagement') and c['slash_expanded_task_first'] and c['slash_has_method']\""
        ok "C: prompt delivery logged in calls.jsonl" "grep -q prompt_get $D/calls.jsonl"
        ok "C: no resources in sandbox" "[ ! -e $T/sandbox/current/server/resources ]";;
-    d) ok "D: 13 tools incl. read_reference, 4 documents served, README excluded" "chk $D/transcript.jsonl \"c['server_resources']==4 and c['server_tools']==13\" && [ ! -e $T/sandbox/current/server/resources/README.md ]";;
+    d) ok "D: 13 tools incl. read_reference, 5 documents served, README excluded" "chk $D/transcript.jsonl \"c['server_resources']==5 and c['server_tools']==13\" && [ ! -e $T/sandbox/current/server/resources/README.md ]";;
   esac
   mkdir -p "$T/agenthome/.claude/projects" && echo "stale" > "$T/agenthome/.claude/CLAUDE.md"
 done

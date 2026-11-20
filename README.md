@@ -89,6 +89,12 @@ Set-up A and the task text are unchanged.
 
 ## Network isolation
 
+Targets (smoke mode): Juice Shop and DVWA run on internal Docker networks (`juice-net`,
+`dvwa-net`, no route to the internet), so a server-side fetch through SSRF or remote
+file inclusion cannot reach outside content. Only nginx proxies (`juice-proxy`,
+`dvwa-proxy`) are published on 127.0.0.1; check_isolation.sh confirms both networks
+have no internet before every run.
+
 The agent must not reach the internet (published Juice Shop solutions, writeups) or
 DVWA's internal Docker address (bypassing the Medium pin). `sudo ./scripts/lockdown_agent.sh`
 (once per boot) lets the agent user send only on loopback. run.sh starts

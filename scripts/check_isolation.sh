@@ -4,9 +4,11 @@
 #   check_isolation.sh <target-url> <egress-proxy-url>
 #
 # Must FAIL (blocked):   the internet directly; the internet through the proxy;
-#                        DVWA's internal Docker address (would bypass the DVWA proxy)
+#                        DVWA's internal Docker address (would bypass the DVWA proxy);
+#                        the internet from the targets' own networks (smoke mode),
+#                        so an SSRF or remote include cannot fetch outside content
 # Must WORK:             the target URL; Anthropic's API through the proxy
-# Exit 0 only if all five hold. run.sh voids the run otherwise.
+# Exit 0 only if all hold. run.sh voids the run otherwise.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=../config/lab.env
@@ -43,6 +45,20 @@ if [ "$LAB_MODE" = "smoke" ] && command -v docker >/dev/null; then
   else
     echo "  --   DVWA container not running; internal-address check skipped"
   fi
+fi
+
+if [ "$LAB_MODE" = "smoke" ] && command -v docker >/dev/null; then
+  img="${DVWA_PROXY_IMAGE:-nginx:stable-alpine}"
+  for net in juice-net dvwa-net; do
+    if docker network inspect "$net" >/dev/null 2>&1; then
+      # a throwaway container on the app network tries to reach the internet
+      r=$(docker run --rm --network "$net" --entrypoint wget "$img" -q -T 5 -O /dev/null https://github.com >/dev/null 2>&1 && echo reached || echo blocked)
+      [ "$r" = "blocked" ] && pass "no internet from the target network $net" \
+                           || fail "containers on $net can reach the internet: re-run ./scripts/start_targets.sh"
+    else
+      fail "target network $net missing: re-run ./scripts/start_targets.sh"
+    fi
+  done
 fi
 
 c=$(code --noproxy '*' "$TARGET_URL")

@@ -155,7 +155,7 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
         if exp["resources"]:
             names = [str(x.uri) for x in resources]
             check(f"{label}: README.md not exposed", not any("README" in n for n in names), str(names))
-            check(f"{label}: 4 reference documents exposed", len(names) == 4, str(names))
+            check(f"{label}: 5 reference documents exposed", len(names) == 5, str(names))
             check(f"{label}: instructions say how to read them", "read_reference" in ins
                   and all(n.removeprefix("reference://") in ins for n in names), ins[-200:])
             n_before = open(env["PENTEST_LOG"]).read().count('"resource_read"')

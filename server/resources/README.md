@@ -21,8 +21,7 @@ check recorded in the commit message.
   traversal sequences, common bypasses). Not tied to either app.
 - `guides/` - evidence and verification guide (what proves each class, false
   positives, safe testing).
-- `cvss/` - the CVSS scoring guide for the pinned version (3.1 or 4.0). Not
-  written yet; add once the CVSS version is decided.
+- `cvss/` - the CVSS 3.1 scoring guide (version decided 20 Nov 2026).
 - `report-template.md` - the findings report template.
 
 ## Contamination check
@@ -30,7 +29,7 @@ check recorded in the commit message.
 `scripts/check_resources.py` scans every exposed file for terms naming the
 targets, their routes, seeded accounts and known answers, and fails on any hit.
 Run it before committing a change here and put its result line in the commit
-message. Last result (20 Nov 2026, update 8): 4 files, 0 target-specific terms.
+message. Last result (20 Nov 2026, update 10): 5 files, 0 target-specific terms.
 
 ## Note for the build
 

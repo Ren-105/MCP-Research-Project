@@ -31,6 +31,7 @@ if [ "$LAB_MODE" = "smoke" ]; then
   echo "[reset] smoke mode: restarting $TARGET"
   if [ "$TARGET" = "juice" ]; then
     docker restart juice-shop >/dev/null          # Juice Shop rebuilds its data on start
+    docker restart juice-proxy >/dev/null
   else
     docker restart dvwa >/dev/null
     docker restart dvwa-proxy >/dev/null        # pins security=medium (lab/dvwa-proxy.conf)

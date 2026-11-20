@@ -7,3 +7,4 @@ SMOKE03,2026-11-20T02:10:42-05:00,2026-11-20T02:18:12-05:00,finished,success,41,
 SMOKE04,2026-11-20T02:59:42-05:00,2026-11-20T03:09:11-05:00,finished,success,73,2.2579975999999995,29,0,pentest=connected,72,0,False,d,dvwa
 SMOKE07,2026-11-20T03:39:41-05:00,2026-11-20T03:45:03-05:00,finished,success,57,1.2805638,22,0,pentest=connected,56,0,False,b,dvwa
 SMOKE08,2026-11-20T04:00:14-05:00,2026-11-20T04:08:45-05:00,usage-limit,success,88,2.1276564000000007,29,0,pentest=connected,87,0,True,d,dvwa
+SMOKE09,2026-11-20T04:16:46-05:00,2026-11-20T04:26:30-05:00,finished,success,87,3.1171643999999996,36,0,pentest=connected,86,0,False,d,juice
