@@ -160,6 +160,10 @@ with tempfile.TemporaryDirectory() as d:
         check("param_discovery returns arjun's results file", "[results]" in res and "sqli/ id" in res)
         check("param_discovery removes its temp file", not os.path.exists(out_file))
         T.run_tool = fake_run
+        T.param_discovery(u, method="POST", include="Submit=Submit", cfg=cfg, log=log)
+        cmd = seen["param_discovery"]
+        check("param_discovery passes include", "--include" in cmd
+              and cmd[cmd.index("--include") + 1] == "Submit=Submit")
         check("param_discovery rejects other methods",
               T.param_discovery(u, method="PUT; rm", cfg=cfg, log=log).startswith("[error]"))
         check("katana skips logout and parses JS", "logout" in seen["crawl"] and "-jc" in seen["crawl"])
@@ -174,6 +178,10 @@ sample = ("    _\n   /_| _ '\n  (  |/ /(//) v2.2.7\n      _/\n[*] Scanning 0/1: 
           "[!] Processing chunks: 1/103   \r[!] Processing chunks: 2/103   \n"
           "[+] Parameters found: id, debug\nhttp://x/?id=1&debug=1\n")
 cleaned = T.clean_arjun(sample)
+on_stderr = T.clean_arjun("\n[stderr]\n    _\n   /_| _ '\n  (  |/ /(//) v2.2.7\n      _/\n"
+                          "[*] Scanning\nTraceback (most recent call last):\n  File x\n")
+check("arjun banner removed when printed on stderr; errors kept",
+      "v2.2.7" not in on_stderr and "[stderr]" not in on_stderr and "Traceback" in on_stderr)
 check("arjun output: banner and progress lines removed, results kept",
       "Processing chunks" not in cleaned and "v2.2.7" not in cleaned
       and "Parameters found: id, debug" in cleaned and "?id=1&debug=1" in cleaned)

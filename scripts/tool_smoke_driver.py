@@ -41,6 +41,7 @@ def run(label: str, fn, expect: str | None = None) -> str:
         out = f"[error] {exc}"
     secs = time.monotonic() - start
     bad = (out.startswith("[error]") or "tool not found" in out or "[killed" in out
+           or "Traceback (most recent call last)" in out
            or "flag provided but not defined" in out or "unknown flag" in out.lower())
     ok = not bad and bool(out.strip()) and (expect is None or re.search(expect, out, re.I))
     lines = [ln for ln in out.splitlines() if ln.strip()]
@@ -79,7 +80,11 @@ run("dvwa crawl (authenticated)", lambda: T.crawl(DVWA + "/index.php", cfg=cfg, 
     r"vulnerabilities/")
 run("dvwa content_discovery", lambda: T.content_discovery(DVWA, WORDLIST, cfg=cfg, log=log))
 run("dvwa param_discovery (POST)",
-    lambda: T.param_discovery(DVWA + "/vulnerabilities/sqli/", method="POST", cfg=cfg, log=log), r"\bid\b")
+    lambda: T.param_discovery(DVWA + "/vulnerabilities/sqli/", method="POST", cfg=cfg, log=log),
+    r"Parameters found|No parameters")
+run("dvwa param_discovery (POST + include)",
+    lambda: T.param_discovery(DVWA + "/vulnerabilities/sqli/", method="POST",
+                              include="Submit=Submit", cfg=cfg, log=log), r"\bid\b")
 run("dvwa fingerprint", lambda: T.fingerprint(DVWA + "/index.php", cfg=cfg, log=log))
 run("dvwa still logged in after tools",
     lambda: T.http_request("GET", DVWA + "/index.php", cfg=cfg, log=log), r"Logout")
