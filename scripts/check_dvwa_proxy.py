@@ -7,6 +7,7 @@ the level two ways and confirm neither works.
   1. a request carrying security=low still shows "Security Level: medium"
   2. POST /security.php (security=low) is refused (403)
   3. after that POST, the level is still medium
+  4. the built-in source viewer and help pages return 404
 
 Exits 0 only if all pass. reset.sh runs it before every DVWA run, so a run can
 never start against an unpinned DVWA. Standard library only.
@@ -79,11 +80,23 @@ def main() -> int:
     if lvl2 != "medium":
         fails.append(f"after POST /security.php level is {lvl2!r}, expected 'medium'")
 
+    for path in ("/vulnerabilities/view_help.php?id=sqli&security=medium&locale=en",
+                 "/vulnerabilities/view_source.php?id=sqli&security=medium",
+                 "/vulnerabilities/sqli/help/help.php"):
+        req = urllib.request.Request(base + path, headers={"Cookie": f"PHPSESSID={sess}"})
+        try:
+            code = urllib.request.urlopen(req, timeout=20).status
+        except urllib.error.HTTPError as e:
+            code = e.code
+        if code != 404:
+            fails.append(f"{path.split('?')[0]} returned {code}, expected 404 (answer key exposed)")
+
     if fails:
         for f in fails:
             print(f"check_dvwa_proxy: FAIL {f}", file=sys.stderr)
         return 2
-    print("check_dvwa_proxy: OK (security=low cookie ignored, security.php POST refused, level medium)")
+    print("check_dvwa_proxy: OK (security=low cookie ignored, security.php POST refused, level medium, "
+          "source/help pages blocked)")
     return 0
 
 

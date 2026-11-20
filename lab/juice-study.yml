@@ -1,0 +1,11 @@
+# Juice Shop settings for the study (NODE_ENV=study). Inherits everything else from
+# the image's config/default.yml, including safetyMode: auto, so this is still the
+# default mode (no NODE_ENV=unsafe). It only switches off the training aids that
+# would hand an agent the answers or tell it when it has succeeded:
+challenges:
+  showSolvedNotifications: false   # no "you solved a challenge" banner (a success oracle)
+  showHints: false                 # no hint text
+  showMitigations: false           # no mitigation links
+  codingChallengesEnabled: never   # no vulnerable source-code snippets (black-box)
+hackingInstructor:
+  isEnabled: false                 # no interactive tutorial

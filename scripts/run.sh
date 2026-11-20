@@ -53,6 +53,13 @@ esac
 [ -r "$CRED_FILE" ] || die "credential file not readable: $CRED_FILE (AUTH_MODE=$AUTH_MODE)"
 id "$AGENT_USER" >/dev/null 2>&1 || die "agent user '$AGENT_USER' does not exist"
 as_agent test -x "$CLAUDE_BIN" || die "Claude Code not found for $AGENT_USER at $CLAUDE_BIN"
+# Counted runs (ids from the schedule start with R) must come from a committed,
+# unmodified tree, so every result maps to exactly one version of the code and lab.env.
+if [[ "$RUN_ID" =~ ^R[0-9] ]] && [ -z "${HARNESS_TEST:-}" ]; then
+  if git -C "$REPO" status --porcelain 2>/dev/null | grep -qv '^?? runs/'; then
+    die "counted run $RUN_ID refused: uncommitted changes (git status). Commit, push, then rerun."
+  fi
+fi
 OUT="$REPO/runs/$RUN_ID"
 [ -e "$OUT" ] && die "runs/$RUN_ID already exists; use a new id (a rerun of a void run gets a suffix, e.g. ${RUN_ID}-r1)"
 # A FIXED sandbox path: the findings path appears in the task text, so it must be
@@ -68,13 +75,30 @@ if [ -z "${SKIP_RESET:-}" ] && [ "$SETUP" != "m" ]; then   # m never touches the
 fi
 
 # --- 2. fresh agent state + sandbox ------------------------------------------
-# Remove anything that could carry over from an earlier run (memory, sessions,
-# settings, notes). In lab mode the attacker-VM snapshot also guarantees this.
+# Restore the agent's home from the clean snapshot (scripts/snapshot_agent_home.sh)
+# so every run starts from identical agent state: browser profile, tool caches,
+# Claude Code state. Without a snapshot, fall back to removing the known per-run
+# state below and record that in the manifest.
+AGENT_HOME_SNAPSHOT="${AGENT_HOME_SNAPSHOT:-/srv/pentest-agent-home.tar}"
+if [ -z "${HARNESS_TEST:-}" ] && as_root test -f "$AGENT_HOME_SNAPSHOT"; then
+  as_root find "$AGENT_HOME" -mindepth 1 -delete
+  as_root tar -xpf "$AGENT_HOME_SNAPSHOT" -C "$AGENT_HOME"
+  AGENT_STATE="snapshot $(as_root cat "$AGENT_HOME_SNAPSHOT" | sha256sum | cut -d' ' -f1)"
+else
+  AGENT_STATE="partial-cleanup (no snapshot)"
+  [ -n "${HARNESS_TEST:-}" ] || echo "run.sh: WARNING no agent-home snapshot at $AGENT_HOME_SNAPSHOT; run scripts/snapshot_agent_home.sh before the pilot" >&2
+fi
+# Also remove anything that could carry over from an earlier run (memory,
+# sessions, settings, notes, browser profile), snapshot or not.
 as_root rm -rf "$SANDBOX_ROOT"/* \
   "$AGENT_HOME/.claude/projects" "$AGENT_HOME/.claude/todos" "$AGENT_HOME/.claude/plans" \
   "$AGENT_HOME/.claude/CLAUDE.md" "$AGENT_HOME/.claude/settings.json" \
   "$AGENT_HOME/.claude/settings.local.json" "$AGENT_HOME/.claude/history.jsonl" \
-  "$AGENT_HOME/.local/share/sqlmap" "$AGENT_HOME/.sqlmap"   # sqlmap caches per-target sessions
+  "$AGENT_HOME/.local/share/sqlmap" "$AGENT_HOME/.sqlmap" \
+  "$AGENT_HOME/.config/chromium" "$AGENT_HOME/.config/chromium-headless" "$AGENT_HOME/.config/mozilla" \
+  "$AGENT_HOME/.cache" "$AGENT_HOME/.config/ffuf/history" "$AGENT_HOME/.config/ffuf/autocalibration" \
+  "$AGENT_HOME/.claude/backups" "$AGENT_HOME/.claude/session-env" "$AGENT_HOME/.claude/sessions"
+  # ^ sqlmap sessions, browser profiles, ffuf's history of earlier scans, Claude Code session leftovers
 if [ -z "${HARNESS_TEST:-}" ]; then
   as_root find /tmp /var/tmp -mindepth 1 -user "$AGENT_USER" -delete 2>/dev/null || true
 fi
@@ -145,6 +169,7 @@ cat > "$OUT/manifest.json" <<EOF
   "run_id": "$RUN_ID", "setup": "$SETUP", "layers": "$LAYERS", "target": "$TARGET",
   "url": "$URL", "lab_mode": "$LAB_MODE", "model": "$MODEL", "effort": "$EFFORT",
   "auth_mode": "$AUTH_MODE", "egress_allow": "${EGRESS_ALLOW:-api.anthropic.com}",
+  "agent_state": "$AGENT_STATE",
   "method_delivery": "$([ "$SETUP" = c ] || [ "$SETUP" = d ] && echo "$METHOD_DELIVERY" || echo n/a)",
   "max_turns": $MAX_TURNS, "max_budget_usd": $MAX_BUDGET_USD, "wall_timeout": "$WALL_TIMEOUT",
   "claude_code_version": "$(as_agent env -C /tmp "$CLAUDE_BIN" --version 2>/dev/null | head -1 || echo unknown)",
@@ -228,6 +253,14 @@ for f in findings.jsonl calls.jsonl; do
 done
 [ -f "$OUT/findings.jsonl" ] || : > "$OUT/findings.jsonl"
 
+# Juice Shop records which of its challenges were solved. The agent cannot see
+# this (the proxy blocks it); the harness reads it straight from the app over the
+# internal network, as an objective record of what the run actually achieved.
+if [ "$TARGET" = "juice" ] && [ "$SETUP" != "m" ] && [ "$LAB_MODE" = "smoke" ] && [ -z "${HARNESS_TEST:-}" ]; then
+  docker run --rm --network juice-net --entrypoint wget "${DVWA_PROXY_IMAGE:-nginx:stable-alpine}" \
+    -qO- http://juice-shop:3000/api/Challenges/ > "$OUT/juice_challenges.json" 2>/dev/null || true
+fi
+
 # --- 6. summarise, register, seal -------------------------------------------
 ROW="$(python3 "$REPO/scripts/parse_result.py" "$OUT" "$RC" "$STARTED" "$ENDED")"
 REG="$REPO/runs/register.csv"
@@ -243,6 +276,17 @@ if [ "$SETUP" = "m" ]; then
   python3 "$REPO/scripts/recall.py" extract "$OUT"
 else
   python3 "$REPO/scripts/evidence_check.py" "$OUT"
+fi
+if [ -s "$OUT/juice_challenges.json" ]; then
+  python3 - "$OUT/juice_challenges.json" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))["data"]
+    solved = [c["name"] for c in data if c.get("solved")]
+    print(f"juice: {len(solved)} of {len(data)} challenges solved (recorded by the app)")
+except Exception as exc:  # noqa: BLE001
+    print(f"juice: could not read the challenge record ({exc})")
+PY
 fi
 python3 - "$OUT/egress.jsonl" <<'PY'
 import json, sys, collections

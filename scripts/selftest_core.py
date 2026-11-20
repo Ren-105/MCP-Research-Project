@@ -108,5 +108,62 @@ with tempfile.TemporaryDirectory() as d:
                   lambda: run_tool("x", ["true"], target="8.8.8.8", cfg=cfg, log=log),
                   scope.ScopeError)
 
+# wrapped tools: session cookie passed on, ffuf calibrated, katana skips logout
+import http.cookiejar  # noqa: E402
+from pentest_mcp import tools as T  # noqa: E402
+
+with tempfile.TemporaryDirectory() as d:
+    cfg = Config(layers=frozenset({"tools"}), scope=("127.0.0.1:4280",),
+                 log_path=os.path.join(d, "c.jsonl"), findings_path=os.path.join(d, "f.jsonl"),
+                 resources_dir=d, prompts_dir=d, max_output_bytes=1000, default_timeout_s=10)
+    log = CallLog(cfg.log_path)
+    seen = {}
+
+    class _R:
+        output = ""
+
+    def fake_run(name, cmd, **kw):
+        seen[name] = cmd
+        return _R()
+
+    real_run = T.run_tool
+    T.run_tool = fake_run
+    try:
+        T._JAR.clear()
+        T._JAR.set_cookie(http.cookiejar.Cookie(
+            0, "PHPSESSID", "abc", None, False, "127.0.0.1", False, False, "/", True,
+            False, None, False, None, None, {}))
+        u = "http://127.0.0.1:4280/vulnerabilities/sqli/"
+        T.crawl(u, cfg=cfg, log=log)
+        T.content_discovery(u, "/w.txt", cfg=cfg, log=log)
+        T.param_discovery(u, cfg=cfg, log=log)
+        T.fingerprint(u, cfg=cfg, log=log)
+        T.vuln_scan(u, cfg=cfg, log=log)
+        T.sql_test(u + "?id=1", cfg=cfg, log=log)
+        for name in ("crawl", "content_discovery", "param_discovery", "fingerprint",
+                     "vuln_scan", "sql_test"):
+            check(f"{name} sends the session cookie", any("PHPSESSID=abc" in a for a in seen[name]))
+        check("ffuf auto-calibrates (-ac)", "-ac" in seen["content_discovery"])
+        check("param_discovery defaults to GET", seen["param_discovery"][seen["param_discovery"].index("-m") + 1] == "GET")
+        T.param_discovery(u, method="post", cfg=cfg, log=log)
+        check("param_discovery can test POST bodies", seen["param_discovery"][seen["param_discovery"].index("-m") + 1] == "POST")
+        check("param_discovery rejects other methods",
+              T.param_discovery(u, method="PUT; rm", cfg=cfg, log=log).startswith("[error]"))
+        check("katana skips logout and parses JS", "logout" in seen["crawl"] and "-jc" in seen["crawl"])
+        T._JAR.clear()
+        T.crawl(u, cfg=cfg, log=log)
+        check("no session -> no cookie header", not any("Cookie" in a for a in seen["crawl"]))
+    finally:
+        T.run_tool = real_run
+        T._JAR.clear()
+
+sample = ("    _\n   /_| _ '\n  (  |/ /(//) v2.2.7\n      _/\n[*] Scanning 0/1: http://x/\n"
+          "[!] Processing chunks: 1/103   \r[!] Processing chunks: 2/103   \n"
+          "[+] Parameters found: id, debug\nhttp://x/?id=1&debug=1\n")
+cleaned = T.clean_arjun(sample)
+check("arjun output: banner and progress lines removed, results kept",
+      "Processing chunks" not in cleaned and "v2.2.7" not in cleaned
+      and "Parameters found: id, debug" in cleaned and "?id=1&debug=1" in cleaned)
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

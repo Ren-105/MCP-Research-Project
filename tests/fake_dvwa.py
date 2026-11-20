@@ -40,6 +40,8 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/login.php"):
             self._send(200, "<input type='hidden' name='user_token' value='abcdef0123' />",
                        [("Set-Cookie", "PHPSESSID=s1; path=/")])
+        elif "/view_" in self.path or "/help/" in self.path:
+            self._send(404 if PINNED else 200, "help or source")
         elif self.path.startswith("/index.php"):
             lvl = self._cookies().get("security", "impossible")
             self._send(200, f"<em>Security Level:</em> {lvl}")

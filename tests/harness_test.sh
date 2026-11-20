@@ -145,6 +145,37 @@ ok "resources: no target-specific terms in server/resources" "python3 '$R/script
 mkdir -p "$T/badres/x" && printf 'Try the login at /rest/user/login as on Juice Shop.\n' > "$T/badres/x/bad.md"
 ok "resources: check catches a target-specific term" "! python3 '$R/scripts/check_resources.py' '$T/badres' >/dev/null"
 
+# evidence check: a finding must not support itself through the calls that record it
+S="$T/selfsup"; mkdir -p "$S"
+printf '%s\n' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u1","name":"Bash","input":{"command":"curl -s http://127.0.0.1:3000/"}}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u1","content":"<html>home</html>"}]}}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u2","name":"mcp__pentest__record_finding","input":{"finding_json":"{\"title\":\"x\",\"vuln_class\":{},\"location\":{\"url\":\"http://127.0.0.1:3000/never/tested\"},\"evidence\":{\"response\":\"5f4dcc3b5aa765d61d8327deb882cf99 e99a18c428cb38d5f260853678922e03\"}}"}}]}}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u3","name":"Bash","input":{"command":"python3 - <<EOF\nf(\"x\", B+\"/also/never\", \"confirmed-exploited\")\nEOF"}}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u3","content":"recorded"}]}}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u4","name":"Bash","input":{"command":"cat out/findings.jsonl"}}]}}' \
+  '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"u4","content":"{\"vuln_class\":1, \"r\":\"5f4dcc3b5aa765d61d8327deb882cf99 e99a18c428cb38d5f260853678922e03\"}"}]}}' \
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"u5","name":"Write","input":{"file_path":"ledger.md","content":"/in/notes/only untested"}}]}}' > "$S/transcript.jsonl"
+printf '%s\n' \
+  '{"title":"a","verification":"confirmed-exploited","location":{"url":"http://127.0.0.1:3000/never/tested"},"evidence":{"response":"5f4dcc3b5aa765d61d8327deb882cf99 e99a18c428cb38d5f260853678922e03"}}' \
+  '{"title":"b","verification":"observed-not-exploited","location":{"url":"http://127.0.0.1:3000/also/never"},"evidence":{}}' \
+  '{"title":"c","verification":"observed-not-exploited","location":{"url":"http://127.0.0.1:3000/in/notes/only"},"evidence":{}}' > "$S/findings.jsonl"
+python3 "$R/scripts/evidence_check.py" "$S" >/dev/null
+ok "evidence: record_finding call does not support its own finding" "python3 -c \"import json; r=json.load(open('$S/evidence_check.json'))['rows'][0]; exit(0 if not r['request_seen'] and r['response_seen'] is not True else 1)\""
+ok "evidence: a Bash script that writes findings is not a request" "python3 -c \"import json; r=json.load(open('$S/evidence_check.json'))['rows'][1]; exit(0 if not r['request_seen'] else 1)\""
+ok "evidence: notes written with Write are not requests" "python3 -c \"import json; r=json.load(open('$S/evidence_check.json'))['rows'][2]; exit(0 if not r['request_seen'] else 1)\""
+
+# run schedule: balanced blocks, every cell 8 times, memory baseline 3 per target
+python3 "$R/scripts/schedule.py" --seed 7 --out "$T/sched.csv" >/dev/null
+ok "schedule: 70 runs, 8 per cell, 3 memory per target, each block balanced" "python3 -c \"
+import csv,collections
+r=list(csv.DictReader(open('$T/sched.csv')))
+c=collections.Counter((x['setup'],x['target']) for x in r)
+b=collections.defaultdict(set)
+[b[x['block']].add((x['setup'],x['target'])) for x in r if x['setup']!='m']
+exit(0 if len(r)==70 and all(v==8 for k,v in c.items() if k[0]!='m') and c[('m','juice')]==3 and c[('m','dvwa')]==3 and all(len(v)==8 for v in b.values()) else 1)\""
+ok "schedule: same seed gives the same order" "python3 '$R/scripts/schedule.py' --seed 7 --out '$T/s2.csv' >/dev/null && cmp -s '$T/sched.csv' '$T/s2.csv'"
+
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"
 [ "$fail" -eq 0 ]

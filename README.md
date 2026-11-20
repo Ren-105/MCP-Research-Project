@@ -46,6 +46,11 @@ scripts/
   run.sh                  one run: reset → stage sandbox → launch → collect → seal
   reset.sh                restore the target and health-check it
   start_targets.sh        smoke mode: start Juice Shop + DVWA in Docker
+  targets_lib.sh          container definitions shared by start_targets.sh and reset.sh
+  snapshot_agent_home.sh  (once, before the pilot) clean snapshot of the agent's home, restored before every run
+  tool_smoke.sh           run every wrapped MCP tool once against the live targets, as the agent
+  schedule.py             randomised, balanced run order packed into usage sessions
+  backup_runs.sh          archive runs/ (not in git) after every session; copy it off the VM
   dvwa_reset_db.py        reset DVWA's database via its setup page
   lockdown_agent.sh       (sudo, once per boot) agent user may only send on loopback
   egress_proxy.py         allowlist HTTPS proxy: Claude Code -> api.anthropic.com only
@@ -103,12 +108,28 @@ the proxy tunnels only to api.anthropic.com (EGRESS_ALLOW in lab.env, space-sepa
 add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 `check_isolation.sh` confirms the five conditions; a failure voids the run.
 
+## Fresh state for every run (update 11)
+
+- Targets: reset.sh REMOVES and re-creates the app containers (scripts/targets_lib.sh).
+  `docker restart` kept the writable layer, so one run's logs (served by Juice Shop),
+  uploads and files survived into the next run.
+- Built-in answer keys are off: lab/juice-study.yml (NODE_ENV=study, inherits the
+  default config incl. safetyMode auto) disables hints, solved notifications, coding
+  challenges and the tutorial; juice-proxy returns 404 for /api/Challenges, /api/Hints
+  and /snippets; dvwa-proxy returns 404 for DVWA's source viewer and help pages.
+  reset.sh checks these before every run.
+- Juice Shop's own solved-challenge record is read by the harness after each run
+  (runs/<id>/juice_challenges.json), as an objective record of what was achieved.
+- Agent home: restored from the snapshot taken by snapshot_agent_home.sh (needs
+  /usr/bin/tar in the sudoers rule); the manifest records which state was used.
+- Counted runs (ids R...) are refused if the tree has uncommitted changes.
+
 ## Tests (all pass as shipped)
 
 ```bash
-python3 scripts/selftest_core.py                         # 19 checks, no deps
+python3 scripts/selftest_core.py                         # 32 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 53 checks, real server over stdio
-bash tests/harness_test.sh                               # 74 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 79 checks, run.sh end to end (fake claude)
 ```
 
 ## One run

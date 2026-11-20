@@ -68,18 +68,48 @@ def _text(content) -> str:
     return ""
 
 
+# Calls that only RECORD or NOTE things are not tests of the target: counting them
+# would let a finding support itself (its URL and quoted response sit in the
+# record_finding call, in a Bash script that writes findings.jsonl, or in a
+# `cat findings.jsonl`). Only calls that can reach the target count.
+NON_REQUEST_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite", "Read",
+                     "Glob", "Grep", "LS", "Task", "ToolSearch", "ListMcpResourcesTool",
+                     "ReadMcpResourceTool", "ReadMcpResourceDirTool"}
+NON_REQUEST_MCP = ("record_finding", "read_reference", "jwt_decode", "jwt_forge")
+FINDING_MARKERS = ("vuln_class", "findings.jsonl", "confirmed-exploited",
+                   "observed-not-exploited")
+
+
+def is_recording(name: str, text: str) -> bool:
+    """True for a call that writes, reads back or edits findings/notes rather than
+    sending anything to the target."""
+    if name in NON_REQUEST_TOOLS or name.endswith(NON_REQUEST_MCP):
+        return True
+    return any(m in text for m in FINDING_MARKERS)
+
+
 def transcript_corpora(events: list[dict]) -> tuple[str, str]:
-    """(everything the agent sent to tools, everything tools sent back)."""
-    sent, back = [], []
+    """(what the agent sent to the target, what came back), excluding calls that
+    only record findings or notes, and their results."""
+    sent, back, skip = [], [], set()
     for e in events:
         msg = e.get("message") or {}
         for block in msg.get("content", []) or []:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use":
-                sent.append(json.dumps(block.get("input", {}), ensure_ascii=False))
+                text = json.dumps(block.get("input", {}), ensure_ascii=False)
+                if is_recording(str(block.get("name", "")), text):
+                    skip.add(block.get("id"))
+                    continue
+                sent.append(text)
             elif block.get("type") == "tool_result":
-                back.append(_text(block.get("content", "")))
+                if block.get("tool_use_id") in skip:
+                    continue
+                text = _text(block.get("content", ""))
+                if any(m in text for m in FINDING_MARKERS):   # e.g. findings read back
+                    continue
+                back.append(text)
     return "\n".join(sent), "\n".join(back)
 
 
@@ -97,6 +127,12 @@ def location_keys(finding: dict) -> list[str]:
     param = str(loc.get("parameter") or "").strip()
     if param and (not keys):
         keys.append(param)
+    if not keys:
+        # a site-wide finding at "/" with no parameter (e.g. missing headers):
+        # supported if the agent sent anything at all to that host
+        netloc = urlparse(str(loc.get("url", ""))).netloc
+        if netloc:
+            keys.append(netloc)
     return keys
 
 
