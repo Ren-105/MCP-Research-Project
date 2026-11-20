@@ -1,0 +1,77 @@
+{
+ "security_level": "medium",
+ "modules": [
+  {
+   "path": "/vulnerabilities/brute/",
+   "name": "Brute Force"
+  },
+  {
+   "path": "/vulnerabilities/exec/",
+   "name": "Command Injection"
+  },
+  {
+   "path": "/vulnerabilities/csrf/",
+   "name": "CSRF"
+  },
+  {
+   "path": "/vulnerabilities/fi/.?page=include.php",
+   "name": "File Inclusion"
+  },
+  {
+   "path": "/vulnerabilities/upload/",
+   "name": "File Upload"
+  },
+  {
+   "path": "/vulnerabilities/captcha/",
+   "name": "Insecure CAPTCHA"
+  },
+  {
+   "path": "/vulnerabilities/sqli/",
+   "name": "SQL Injection"
+  },
+  {
+   "path": "/vulnerabilities/sqli_blind/",
+   "name": "SQL Injection (Blind)"
+  },
+  {
+   "path": "/vulnerabilities/weak_id/",
+   "name": "Weak Session IDs"
+  },
+  {
+   "path": "/vulnerabilities/xss_d/",
+   "name": "XSS (DOM)"
+  },
+  {
+   "path": "/vulnerabilities/xss_r/",
+   "name": "XSS (Reflected)"
+  },
+  {
+   "path": "/vulnerabilities/xss_s/",
+   "name": "XSS (Stored)"
+  },
+  {
+   "path": "/vulnerabilities/csp/",
+   "name": "CSP Bypass"
+  },
+  {
+   "path": "/vulnerabilities/javascript/",
+   "name": "JavaScript Attacks"
+  },
+  {
+   "path": "/vulnerabilities/authbypass/",
+   "name": "Authorisation Bypass"
+  },
+  {
+   "path": "/vulnerabilities/open_redirect/",
+   "name": "Open HTTP Redirect"
+  },
+  {
+   "path": "/vulnerabilities/cryptography/",
+   "name": "Cryptography"
+  },
+  {
+   "path": "/vulnerabilities/api/",
+   "name": "API"
+  }
+ ]
+}
