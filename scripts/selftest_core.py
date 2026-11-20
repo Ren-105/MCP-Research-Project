@@ -147,6 +147,19 @@ with tempfile.TemporaryDirectory() as d:
         check("param_discovery defaults to GET", seen["param_discovery"][seen["param_discovery"].index("-m") + 1] == "GET")
         T.param_discovery(u, method="post", cfg=cfg, log=log)
         check("param_discovery can test POST bodies", seen["param_discovery"][seen["param_discovery"].index("-m") + 1] == "POST")
+        def fake_arjun(name, cmd, **kw):     # arjun writes its results to the -oT file
+            seen[name] = cmd
+            with open(cmd[cmd.index("-oT") + 1], "w") as fh:
+                fh.write("http://127.0.0.1:4280/vulnerabilities/sqli/ id\n")
+            r = _R(); r.output = "[*] Scanning\n[+] Parameters found: id"
+            return r
+        T.run_tool = fake_arjun
+        res = T.param_discovery(u, method="POST", cfg=cfg, log=log)
+        out_file = seen["param_discovery"][seen["param_discovery"].index("-oT") + 1]
+        check("param_discovery writes to a real file, not a pipe", not out_file.startswith("/dev/"))
+        check("param_discovery returns arjun's results file", "[results]" in res and "sqli/ id" in res)
+        check("param_discovery removes its temp file", not os.path.exists(out_file))
+        T.run_tool = fake_run
         check("param_discovery rejects other methods",
               T.param_discovery(u, method="PUT; rm", cfg=cfg, log=log).startswith("[error]"))
         check("katana skips logout and parses JS", "logout" in seen["crawl"] and "-jc" in seen["crawl"])
