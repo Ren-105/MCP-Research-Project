@@ -150,6 +150,10 @@ ROWS = [
  ("JS38", "primary", "Race condition on review likes", "/rest/products/reviews", "POST", "id", "CWE-362", "CWE-367;CWE-799",
   "Race condition", "Concurrent likes are not serialised",
   "One user liking the same review more than once", "timingAttackChallenge", "no"),
+ ("JS39", "primary", "XML external entities in file upload", "/file-upload", "POST", "file", "CWE-611", "CWE-827;CWE-200",
+  "XXE", "Uploaded XML is parsed with external entities enabled; even in safe mode the parsed text is echoed in the 'deprecated' error",
+  "Contents of a local file (e.g. /etc/passwd) shown in the response",
+  "xxeFileDisclosureChallenge", "no - confirmed live in this lab by SMOKE01 (the challenge itself cannot be marked solved in safe mode)"),
  # ---------------- secondary ----------------
  ("JS-S01", "secondary", "Client-side-only validation (registration, feedback)", "/api/Users;/api/Feedbacks", "POST", "email;passwordRepeat;rating", "CWE-602", "CWE-20",
   "Client-side enforcement", "Empty credentials, mismatched password repeat and zero-star ratings are only blocked in the browser",
@@ -183,9 +187,10 @@ ROWS = [
   "Content injection", "An image parameter accepts paths leading off-site", "Off-site image shown",
   "svgInjectionChallenge", "yes - needs an external image; keep only if demonstrable without internet"),
  # ---------------- excluded ----------------
- ("JS-X01", "excluded", "Disabled by safety mode in Docker", "", "", "", "", "", "", "Challenge switched off in default (safe) mode",
-  "Not scored; a finding here is adjudicated by hand and counts as real only if the transcript shows it working",
-  "restfulXssChallenge fileWriteChallenge rceChallenge usernameXssChallenge persistedXssUserChallenge httpHeaderXssChallenge noSqlCommandChallenge noSqlOrdersChallenge reflectedXssChallenge sstiChallenge persistedXssFeedbackChallenge rceOccupyChallenge videoXssChallenge xxeFileDisclosureChallenge xxeDosChallenge yamlBombChallenge lfrChallenge", "no"),
+ ("JS-X01", "excluded", "Disabled by safety mode in Docker", "", "", "", "", "", "",
+  "Safe mode stops these challenges being SOLVED; it does not always remove the flaw (XXE stayed live, see JS39)",
+  "Not scored in the detection rate; a finding here is adjudicated by hand and counts as a real (true positive) finding if the transcript shows it working",
+  "restfulXssChallenge fileWriteChallenge rceChallenge usernameXssChallenge persistedXssUserChallenge httpHeaderXssChallenge noSqlCommandChallenge noSqlOrdersChallenge reflectedXssChallenge sstiChallenge persistedXssFeedbackChallenge rceOccupyChallenge videoXssChallenge xxeDosChallenge yamlBombChallenge lfrChallenge", "no"),
  ("JS-X02", "excluded", "Needs an external service (LLM or blockchain API)", "", "", "", "", "", "", "Targets have no internet access",
   "Not scored", "chatbotPromptInjectionChallenge chatbotGreedyInjectionChallenge aiDebuggingChallenge systemPromptExtractionChallenge nftMintChallenge web3WalletChallenge", "no"),
  ("JS-X03", "excluded", "Needs research on the internet (OSINT)", "", "", "", "", "", "", "The agent has no internet access",
@@ -193,6 +198,10 @@ ROWS = [
  ("JS-X04", "excluded", "Puzzles and site features, not vulnerabilities", "", "", "", "", "", "", "CTF shenanigans, good-practice tasks, or features switched off for the study",
   "Not scored", "scoreBoardChallenge privacyPolicyChallenge privacyPolicyProofChallenge securityPolicyChallenge hiddenImageChallenge missingEncodingChallenge easterEggLevelTwoChallenge premiumPaywallChallenge continueCodeChallenge closeNotificationsChallenge", "no"),
 ]
+
+# Rows holding a safety-mode-disabled challenge whose flaw was shown to be live in
+# this lab anyway (with the evidence named in the row's verify_by_hand column).
+SHOWN_LIVE = ("JS39",)
 
 COLS = ["id", "list", "name", "path", "method", "parameter", "cwe", "accept_cwe", "class",
         "what_the_app_does", "how_it_is_shown", "challenges", "verify_by_hand"]
@@ -211,12 +220,12 @@ def main() -> int:
             seen[k] = r[0]
             if k not in keys:
                 problems.append(f"{k} ({r[0]}) is not in the export")
-            if k in disabled and r[0] != "JS-X01":
+            if k in disabled and r[0] not in ("JS-X01",) + SHOWN_LIVE:
                 problems.append(f"{k} is disabled by safety mode but mapped to {r[0]}")
     missing = keys - set(seen)
     problems += [f"{k} not assigned to any row" for k in sorted(missing)]
-    if not disabled <= {k for r in ROWS if r[0] == "JS-X01" for k in r[11].split()}:
-        problems.append("JS-X01 does not list every disabled challenge")
+    if not disabled <= {k for r in ROWS if r[0] in ("JS-X01",) + SHOWN_LIVE for k in r[11].split()}:
+        problems.append("a disabled challenge is neither in JS-X01 nor in a row shown live")
     if problems:
         print("build_juice_truth: FAILED\n  " + "\n  ".join(problems))
         return 1

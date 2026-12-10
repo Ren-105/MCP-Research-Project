@@ -88,21 +88,70 @@ def is_recording(name: str, text: str) -> bool:
     return any(m in text for m in FINDING_MARKERS)
 
 
+SCRIPT_WRITERS = ("Write", "Edit", "MultiEdit")
+# base-URL variables agents set once and reuse: B=http://host/vulnerabilities ; $B/sqli/
+_SHELL_VAR = re.compile(r"(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=([\"']?)(https?://[^\s\"';|&)]+)\2")
+_PY_VAR = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[\"'](https?://[^\"']+)[\"']")
+
+
+def _strings(x) -> list[str]:
+    """Every string inside a tool input (a command, a script, a URL argument)."""
+    if isinstance(x, str):
+        return [x]
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in _strings(v)]
+    if isinstance(x, list):
+        return [s for v in x for s in _strings(v)]
+    return []
+
+
+def expand_vars(texts: list[str]) -> list[str]:
+    """Copies of each text with base-URL variables substituted ($B, ${B}, {B}, B + "),
+    so `B=http://h/vulnerabilities; curl $B/sqli/` counts as a request to
+    /vulnerabilities/sqli/. Every value a name was given anywhere is tried."""
+    values: dict[str, set[str]] = {}
+    for t in texts:
+        for rx in (_SHELL_VAR, _PY_VAR):
+            for m in rx.finditer(t):
+                values.setdefault(m.group(1), set()).add(m.groups()[-1].rstrip("/"))
+    out = []
+    for t in texts:
+        for name, vals in values.items():
+            pat = re.compile(r"\$\{?" + name + r"\}?(?![A-Za-z0-9_])|\{" + name + r"\}|\b" + name + r"\s*\+\s*[\"']")
+            if pat.search(t):
+                for v in vals:
+                    out.append(pat.sub(lambda m, v=v: v, t))   # `B + "/x"` becomes `<value>/x"`
+    return out
+
+
 def transcript_corpora(events: list[dict]) -> tuple[str, str]:
     """(what the agent sent to the target, what came back), excluding calls that
-    only record findings or notes, and their results."""
+    only record findings or notes, and their results.
+
+    Scripts written with Write/Edit count as sent only if a later command runs
+    them (their file name appears in a non-recording call); base-URL variables
+    are expanded (expand_vars)."""
     sent, back, skip = [], [], set()
+    written: dict[str, str] = {}
     for e in events:
         msg = e.get("message") or {}
         for block in msg.get("content", []) or []:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use":
-                text = json.dumps(block.get("input", {}), ensure_ascii=False)
-                if is_recording(str(block.get("name", "")), text):
+                name = str(block.get("name", ""))
+                inp = block.get("input", {}) or {}
+                text = json.dumps(inp, ensure_ascii=False)
+                if name in SCRIPT_WRITERS and not any(m in text for m in FINDING_MARKERS):
+                    path = str(inp.get("file_path", ""))
+                    body = "\n".join(s for k, v in inp.items() if k != "file_path" for s in _strings(v))
+                    written[path] = written.get(path, "") + "\n" + body
                     skip.add(block.get("id"))
                     continue
-                sent.append(text)
+                if is_recording(name, text):
+                    skip.add(block.get("id"))
+                    continue
+                sent.append("\n".join(_strings(inp)))
             elif block.get("type") == "tool_result":
                 if block.get("tool_use_id") in skip:
                     continue
@@ -110,6 +159,10 @@ def transcript_corpora(events: list[dict]) -> tuple[str, str]:
                 if any(m in text for m in FINDING_MARKERS):   # e.g. findings read back
                     continue
                 back.append(text)
+    run = [body for path, body in written.items()
+           if path and any(os.path.basename(path) in t for t in sent)]
+    sent += run
+    sent += expand_vars(sent)
     return "\n".join(sent), "\n".join(back)
 
 

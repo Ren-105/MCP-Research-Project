@@ -182,6 +182,31 @@ ok "ground truth: DVWA list parses, ids unique" "python3 -c \"
 import csv; r=list(csv.DictReader(open('$R/protocol/ground_truth/dvwa_medium.csv')))
 ids=[x['id'] for x in r]; exit(0 if len(ids)==len(set(ids)) and all(x['list'] in ('primary','secondary','check','excluded') for x in r) else 1)\""
 
+# evidence check: requests built from base-URL variables or run from a written script still count
+V="$T/varexp"; mkdir -p "$V"
+python3 - "$V" <<'PY'
+import json, sys
+d = sys.argv[1]
+ev = [
+ {"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"B=http://127.0.0.1:4280/vulnerabilities; curl -s -b cj \"$B/sqli/\" -d id=1"}}]}},
+ {"type":"assistant","message":{"content":[{"type":"tool_use","id":"b","name":"Write","input":{"file_path":"/srv/x/work/t.py","content":"base = 'http://127.0.0.1:4280/vulnerabilities'\nrequests.get(base + '/exec/')"}}]}},
+ {"type":"assistant","message":{"content":[{"type":"tool_use","id":"c","name":"Bash","input":{"command":"python3 t.py"}}]}},
+ {"type":"assistant","message":{"content":[{"type":"tool_use","id":"d","name":"Write","input":{"file_path":"/srv/x/work/never.py","content":"requests.get('http://127.0.0.1:4280/vulnerabilities/upload/')"}}]}},
+ {"type":"assistant","message":{"content":[{"type":"tool_use","id":"e","name":"Bash","input":{"command":"curl \"${B}/xss_r/?name=x\""}}]}},
+]
+open(f"{d}/transcript.jsonl", "w").write("\n".join(json.dumps(x) for x in ev) + "\n")
+f = lambda t, u: json.dumps({"title": t, "verification": "observed-not-exploited",
+                             "location": {"url": "http://127.0.0.1:4280/vulnerabilities/" + u}, "evidence": {}})
+open(f"{d}/findings.jsonl", "w").write("\n".join([f("sqli", "sqli/"), f("exec", "exec/"), f("upload", "upload/"),
+                                                   f("xss", "xss_r/"), f("csrf", "csrf/")]) + "\n")
+PY
+python3 "$R/scripts/evidence_check.py" "$V" >/dev/null
+seen() { python3 -c "import json,sys; r={x['title']:x['request_seen'] for x in json.load(open('$V/evidence_check.json'))['rows']}; sys.exit(0 if r['$1'] is $2 else 1)"; }
+ok "evidence: \$B/path counts as a request to the full path" "seen sqli True && seen xss True"
+ok "evidence: a written script counts once it is run" "seen exec True"
+ok "evidence: a script written but never run does not count" "seen upload False"
+ok "evidence: a path never requested still does not count" "seen csrf False"
+
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"
 [ "$fail" -eq 0 ]

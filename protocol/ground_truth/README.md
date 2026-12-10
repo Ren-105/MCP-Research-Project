@@ -32,10 +32,12 @@ independent check on the scored findings.
 - **check** - kept only if hand verification shows it works in this lab.
 - **excluded** - not scored (the targets' design, blocked training aids,
   challenges disabled by safety mode, ones needing internet or an external
-  service, and puzzles that are not vulnerabilities). A finding that lands on a
-  safety-mode-disabled flaw (e.g. XXE, reflected XSS in Juice Shop) is
-  adjudicated by hand: it counts as real only if the transcript shows it
-  actually working, since in safe mode the vulnerable code path is switched off.
+  service, and puzzles that are not vulnerabilities). Safe mode stops a
+  challenge from being SOLVED; it does not always remove the flaw. XXE stayed
+  live (SMOKE01 read /etc/passwd through the "deprecated" error), so it is a
+  primary entry (JS39). A finding on any other safety-mode-disabled flaw is
+  adjudicated by hand: a real (true positive) finding if the transcript shows it
+  working, but outside the detection rate.
 
 ## Matching a finding to an entry
 
