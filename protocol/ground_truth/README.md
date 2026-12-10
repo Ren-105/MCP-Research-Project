@@ -59,6 +59,15 @@ Then:
   not on the lists (counted as a true positive and noted; candidates for adding,
   with reason, to the lists after the study) or a false positive.
 
+**Schema-invalid findings** (decided 10 Dec 2026): a finding that does not fit the
+findings schema is still scored on its content: if its title, location and
+evidence identify a real vulnerability, it is matched like any other.
+Schema validity is reported separately as a secondary measure. Reason: set-ups
+B-D record findings through `record_finding`, which validates them; set-up A
+writes the file by hand, so excluding invalid findings would penalise A for
+formatting rather than testing. A line that cannot be read as JSON at all is
+reported, and scored only if a human can recover its content from that line.
+
 Precision = (matched primary + matched secondary + adjudicated real) / (all
 findings - duplicates). Detection rate = detected primary / primary entries.
 Reported per run, then summarised per set-up and target.
