@@ -238,6 +238,11 @@ def main() -> int:
         by.setdefault(r[1], [0, 0])
         by[r[1]][0] += 1
         by[r[1]][1] += len(r[11].split())
+    # add the OWASP 2025 category and CVSS 3.1 severity columns (scripts/tag_truth.py)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import tag_truth
+    if tag_truth.main() != 0:
+        return 1
     print(f"juice_default.csv: {len(ROWS)} rows covering all {len(keys)} challenges")
     for lst in ("primary", "secondary", "check", "excluded"):
         n, c = by.get(lst, [0, 0])

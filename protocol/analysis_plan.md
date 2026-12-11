@@ -108,7 +108,10 @@ the repository; random seeds are fixed and reported.
 
 1. **Descriptive statistics:** median, IQR, mean and SD of every measure per
    set-up × target; box plots of detection rate and precision; a heat map of
-   how often each primary entry was detected per set-up.
+   how often each primary entry was detected per set-up; detection rate per
+   OWASP Top 10:2025 category and per CVSS 3.1 severity band (Critical/High vs
+   Medium/Low) for each set-up (descriptive; ground-truth columns `owasp_2025`
+   and `cvss31_severity`).
 2. **Omnibus test:** Kruskal–Wallis across A–D for detection rate and for
    precision.
 3. **Planned comparisons** (Mann–Whitney U, two-sided):

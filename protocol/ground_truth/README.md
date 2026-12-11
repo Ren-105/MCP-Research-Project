@@ -22,6 +22,25 @@ Juice Shop's own solved-challenge record (`runs/<id>/juice_challenges.json`,
 read by run.sh after each run) can be mapped through the `challenges` column as an
 independent check on the scored findings.
 
+## Category and severity columns
+
+`scripts/tag_truth.py` (also run by `build_juice_truth.py`) adds to both lists:
+
+- `owasp_2025`: the OWASP Top 10:2025 category of the entry's main CWE, using
+  OWASP's own "List of Mapped CWEs" for each category (saved, with source URLs,
+  in `owasp_top10_2025_cwes.json`, retrieved 11 Dec 2026). If the main CWE is
+  not listed, the first accepted CWE that is listed is used; `owasp_via` says
+  which. Two business-logic entries (JS32, JS33) have no listed CWE that fits
+  and are set to A06:2025 Insecure Design by hand, with the reason recorded.
+- `cvss31_vector`, `cvss31_score`, `cvss31_severity`: a CVSS 3.1 base vector for
+  the flaw as it exists in the lab, with the score computed from it. DVWA's
+  modules sit behind its login (PR:L); Juice Shop registration is open, so
+  "needs any account" is PR:L there too. JS31 (vulnerable components) has no
+  score: its severity depends on the component reported.
+
+These columns feed the per-category and per-severity breakdowns in the
+analysis plan; they do not change what counts as detected.
+
 ## Lists
 
 - **primary** - the vulnerabilities the detection rate is computed over.

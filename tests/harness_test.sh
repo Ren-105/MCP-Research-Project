@@ -207,6 +207,21 @@ ok "evidence: a written script counts once it is run" "seen exec True"
 ok "evidence: a script written but never run does not count" "seen upload False"
 ok "evidence: a path never requested still does not count" "seen csrf False"
 
+# ground truth: every scored entry carries an OWASP 2025 category and a computed CVSS 3.1 score
+ok "ground truth: OWASP 2025 category and CVSS 3.1 score on every scored entry" "python3 -c \"
+import csv,sys; sys.path.insert(0,'$R/scripts'); import tag_truth as t
+bad=[]
+for f in ('dvwa_medium.csv','juice_default.csv'):
+    for r in csv.DictReader(open('$R/protocol/ground_truth/'+f)):
+        if r['list'] in ('primary','secondary'):
+            if not r['owasp_2025'].endswith(':2025'): bad.append(r['id'])
+            if r['id']!='JS31' and abs(float(r['cvss31_score'])-t.cvss31(r['cvss31_vector'][9:]))>1e-9: bad.append(r['id'])
+sys.exit(1 if bad else 0)\""
+ok "ground truth: CVSS calculator matches published examples" "python3 -c \"
+import sys; sys.path.insert(0,'$R/scripts'); import tag_truth as t
+ex={'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H':9.8,'AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N':6.1,'AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H':8.8,'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N':5.3}
+sys.exit(0 if all(t.cvss31(v)==s for v,s in ex.items()) else 1)\""
+
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"
 [ "$fail" -eq 0 ]
