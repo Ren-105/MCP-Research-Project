@@ -30,7 +30,7 @@ if [ "$LAB_MODE" = "smoke" ]; then
     docker restart juice-proxy >/dev/null
     echo "[reset] waiting for $PROBE"
     wait_for "$PROBE" || { echo "[reset] target not responding" >&2; exit 1; }
-    for p in /api/Challenges /API/challenges/ /api/Hints /snippets; do   # answer key blocked?
+    for p in /api/Challenges /API/challenges/ /api/Hints /snippets /rest/continue-code; do   # answer key blocked?
       c=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$JUICE_URL$p")
       [ "$c" = "404" ] || { echo "[reset] $p returned $c, expected 404 (answer key exposed)" >&2; exit 1; }
     done

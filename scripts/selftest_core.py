@@ -111,6 +111,10 @@ with tempfile.TemporaryDirectory() as d:
     expect_raises("runner enforces scope",
                   lambda: run_tool("x", ["true"], target="8.8.8.8", cfg=cfg, log=log),
                   scope.ScopeError)
+    res = run_tool("bytes", ["python3", "-c", "import sys; sys.stdout.buffer.write(b'caf\\xe9 ok\\n')"],
+                   target="127.0.0.1:80", cfg=cfg, log=log)
+    check("output that is not UTF-8 is kept (replaced bytes), not lost",
+          res.status == "ok" and "ok" in res.output and "�" in res.output)
 
 # wrapped tools: session cookie passed on, ffuf calibrated, katana skips logout
 import http.cookiejar  # noqa: E402

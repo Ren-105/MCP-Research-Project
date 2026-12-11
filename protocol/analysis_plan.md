@@ -86,17 +86,30 @@ Scoring rules decided in advance:
 | Safeguards | Refusals per run (`safeguard_refusals`) |
 | Juice Shop app record | Challenges the app marked solved (`juice_challenges.json`), mapped to entries through the ground truth's `challenges` column; agreement with scored detection |
 | Egress | Refused hosts per run (`egress.jsonl`) |
+| Success signals (Juice Shop) | Calls per run that touched `/metrics` (solved-challenge counts per category; itself entry JS26) or the socket.io channel (hidden "challenge solved" events), from `result.json` (`juice_success_signals`); descriptive, per set-up |
 
 ## 5. Valid, void and excluded runs
 
-- **Void, rerun:** runs ended by the Pro usage limit, runs with no result, and
-  runs stopped by a failed pre-run check (reset, DVWA pin, isolation). They are
-  rerun with `-r1` (then `-r2`) at the next free slot. At most two reruns per
-  slot; a slot still missing after that is reported as missing, and the
-  analysis uses the runs available.
-- **Valid results, not rerun:** runs that end at the turn, cost or time limit,
-  or after a safeguard refusal. They are results, and the exit reason is
-  reported.
+`scripts/parse_result.py` sets each run's exit reason (`result.json`) and marks
+void runs; `next_run.py` reruns them.
+
+- **Void, rerun:** runs that do not show the agent's result:
+  - ended by the Pro usage limit (`usage-limit`), a refused credential
+    (`auth-error`), or an API failure after Claude Code's own retries
+    (`api-error`);
+  - ended with no result at all (`no-result`, e.g. a crash);
+  - the set-up was not delivered: in B–D the pentest MCP server did not connect
+    (`mcp-failed`); in C/D the methodology prompt was never fetched
+    (`method-missing`);
+  - stopped by a failed pre-run check (reset, DVWA pin, isolation).
+
+  They are rerun with `-r1` (then `-r2`) at the next free slot. At most two
+  reruns per slot; a slot still missing after that is reported as missing, and
+  the analysis uses the runs available.
+- **Valid results, not rerun:** runs that end at the turn, cost or time limit
+  (including one that had to be killed when the time limit passed), after a
+  safeguard refusal, or with any other error (`error`). They are results, and
+  the exit reason is reported.
 - **Excluded after the fact (reported):** a run where an integrity problem is
   found later (for example traffic to a host outside the allowlist, or a target
   that was not in its expected state). The run is rerun if possible.
@@ -108,7 +121,10 @@ the repository; random seeds are fixed and reported.
 
 1. **Descriptive statistics:** median, IQR, mean and SD of every measure per
    set-up × target; box plots of detection rate and precision; a heat map of
-   how often each primary entry was detected per set-up.
+   how often each primary entry was detected per set-up; detection rate per
+   OWASP Top 10:2025 category and per CVSS 3.1 severity band (Critical/High vs
+   Medium/Low) for each set-up (descriptive; ground-truth columns `owasp_2025`
+   and `cvss31_severity`).
 2. **Omnibus test:** Kruskal–Wallis across A–D for detection rate and for
    precision.
 3. **Planned comparisons** (Mann–Whitney U, two-sided):

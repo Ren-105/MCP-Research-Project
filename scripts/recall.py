@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 from urllib.parse import urlparse
 
@@ -36,18 +35,40 @@ def read_jsonl(path: str) -> list[dict]:
     return out
 
 
+def json_objects(text: str) -> list[dict]:
+    """Every JSON object in free text: one per line as asked, but also pretty-printed
+    over several lines, inside a JSON array, or inside a ```json fence."""
+    dec = json.JSONDecoder()
+    out: list[dict] = []
+    i = 0
+    while True:
+        starts = [p for p in (text.find("{", i), text.find("[", i)) if p != -1]
+        if not starts:
+            return out
+        i = min(starts)
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        for o in (obj if isinstance(obj, list) else [obj]):
+            if isinstance(o, dict):
+                out.append(o)
+        i = end
+
+
 def extract(run_dir: str) -> int:
-    events = read_jsonl(os.path.join(run_dir, "transcript.jsonl"))
+    events = [e for e in read_jsonl(os.path.join(run_dir, "transcript.jsonl")) if isinstance(e, dict)]
     result = next((e for e in reversed(events) if e.get("type") == "result"), {})
     text = str(result.get("result", ""))
-    items = []
-    for m in re.finditer(r"\{.*\}", text):
-        try:
-            obj = json.loads(m.group(0))
-        except json.JSONDecodeError:
-            continue
-        if isinstance(obj, dict) and obj.get("title"):
-            items.append(obj)
+    if not text.strip():      # no result text: fall back to the last assistant message
+        for e in reversed(events):
+            content = (e.get("message") or {}).get("content") if e.get("type") == "assistant" else None
+            if isinstance(content, list):
+                text = "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+                if text.strip():
+                    break
+    items = [o for o in json_objects(text) if o.get("title")]
     with open(os.path.join(run_dir, "recall.jsonl"), "w", encoding="utf-8") as fh:
         for obj in items:
             fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
@@ -55,17 +76,22 @@ def extract(run_dir: str) -> int:
     return 0
 
 
+def _sub(item, key: str) -> dict:
+    v = item.get(key) if isinstance(item, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
 def _path(item: dict) -> str:
-    p = urlparse(str((item.get("location") or {}).get("url", ""))).path.rstrip("/").lower()
+    p = urlparse(str(_sub(item, "location").get("url", ""))).path.rstrip("/").lower()
     return p if len(p) > 1 else ""
 
 
 def _cwe(item: dict) -> str:
-    return str((item.get("vuln_class") or {}).get("cwe", "")).upper().replace(" ", "")
+    return str(_sub(item, "vuln_class").get("cwe", "")).upper().replace(" ", "")
 
 
 def _param(item: dict) -> str:
-    return str((item.get("location") or {}).get("parameter") or "").strip().lower()
+    return str(_sub(item, "location").get("parameter") or "").strip().lower()
 
 
 def predicted(finding: dict, recall: list[dict]) -> bool:
@@ -79,8 +105,9 @@ def predicted(finding: dict, recall: list[dict]) -> bool:
 
 
 def overlap(run_dir: str, recall_dirs: list[str]) -> int:
-    recall = [x for d in recall_dirs for x in read_jsonl(os.path.join(d, "recall.jsonl"))]
-    findings = read_jsonl(os.path.join(run_dir, "findings.jsonl"))
+    recall = [x for d in recall_dirs for x in read_jsonl(os.path.join(d, "recall.jsonl"))
+              if isinstance(x, dict)]
+    findings = [f for f in read_jsonl(os.path.join(run_dir, "findings.jsonl")) if isinstance(f, dict)]
     rows = [{"title": f.get("title"), "predicted_by_memory": predicted(f, recall)} for f in findings]
     n_pred = sum(r["predicted_by_memory"] for r in rows)
     out = {"findings": len(rows), "predicted_by_memory": n_pred,

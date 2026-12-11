@@ -27,7 +27,7 @@ cfg = Config(layers=frozenset({"tools"}), scope=(host(JUICE), host(DVWA)),
              log_path=os.path.join(OUT, "calls.jsonl"),
              findings_path=os.path.join(OUT, "findings.jsonl"),
              resources_dir=OUT, prompts_dir=OUT,
-             max_output_bytes=60000, default_timeout_s=180)
+             max_output_bytes=45000, default_timeout_s=180)
 log = CallLog(cfg.log_path)
 WORDLIST = "/usr/share/seclists/Discovery/Web-Content/common.txt"
 rows = []

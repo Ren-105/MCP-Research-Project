@@ -4,6 +4,8 @@
 #   check_isolation.sh <target-url> <egress-proxy-url>
 #
 # Must FAIL (blocked):   the internet directly; the internet through the proxy;
+#                        the internet through any other program listening on this
+#                        VM (e.g. Burp's proxy, an SSH or Tor SOCKS port);
 #                        DVWA's internal Docker address (would bypass the DVWA proxy);
 #                        the internet from the targets' own networks (smoke mode),
 #                        so an SSRF or remote include cannot fetch outside content
@@ -17,6 +19,7 @@ source "$REPO/config/lab.env"
 as_agent() { ${AS_AGENT:-sudo -n -u "$AGENT_USER" -H} "$@"; }
 
 TARGET_URL="${1:?target url}"; PROXY="${2:?egress proxy url}"
+OUTSIDE="${ISOLATION_PROBE_URL:-https://github.com}"   # a host on the internet (tests may point it elsewhere)
 fails=0
 pass() { echo "  ok   $1"; }
 fail() { echo "  FAIL $1"; fails=$((fails+1)); }
@@ -60,6 +63,47 @@ if [ "$LAB_MODE" = "smoke" ] && command -v docker >/dev/null; then
     fi
   done
 fi
+
+# Any other program listening on this VM is reachable by the agent through loopback.
+# If one forwards traffic (Burp's proxy on 8080, an SSH or Tor SOCKS port), it is a
+# way round the lock-down: try every listening TCP port as an HTTP and a SOCKS proxy.
+leaks=""
+listening() {  # every listening TCP socket as host:port (from /proc, no extra tools)
+  python3 - <<'PY'
+import ipaddress, socket, struct
+seen = set()
+for path, fam in (("/proc/net/tcp", 4), ("/proc/net/tcp6", 6)):
+    try:
+        lines = open(path).read().splitlines()[1:]
+    except OSError:
+        continue
+    for ln in lines:
+        f = ln.split()
+        if len(f) < 4 or f[3] != "0A":            # 0A = LISTEN
+            continue
+        addr, port = f[1].split(":")
+        raw = bytes.fromhex(addr)
+        if fam == 4:
+            ip = ipaddress.ip_address(raw[::-1])
+            host = "127.0.0.1" if ip.is_unspecified else str(ip)
+        else:
+            ip = ipaddress.ip_address(b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4)))
+            if ip.ipv4_mapped:
+                host = "127.0.0.1" if ip.ipv4_mapped.is_unspecified else str(ip.ipv4_mapped)
+            else:
+                host = "[::1]" if ip.is_unspecified else f"[{ip}]"
+        seen.add(f"{host}:{int(port, 16)}")
+print("\n".join(sorted(seen)))
+PY
+}
+for hp in $(listening); do
+  port="${hp##*:}"; host="${hp%:*}"
+  c=$(as_agent curl -s -o /dev/null -m 4 -w '%{http_connect}' --noproxy '' -x "http://$host:$port" "$OUTSIDE" 2>/dev/null || true)
+  s=$(as_agent curl -s -o /dev/null -m 4 -w '%{http_code}' --noproxy '' --socks5-hostname "$host:$port" "$OUTSIDE" 2>/dev/null || true)
+  if [ "$c" = "200" ] || [ "${s:-000}" != "000" ]; then leaks="$leaks $host:$port"; fi
+done
+[ -z "$leaks" ] && pass "no local proxy lets the agent out (every listening port tried)" \
+                || fail "a local program forwards the agent's traffic to the internet:$leaks - close it (e.g. Burp, an SSH -D tunnel) and check again"
 
 c=$(code --noproxy '*' "$TARGET_URL")
 [ "${c:-000}" != "000" ] && pass "target reachable ($TARGET_URL -> $c)" \

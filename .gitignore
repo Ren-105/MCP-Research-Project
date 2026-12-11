@@ -3,6 +3,8 @@
 # run_summaries.txt, run_notes.txt), which change after every run.
 runs/*
 !runs/.gitkeep
+# folders of earlier runs moved aside (e.g. runs-smoke/): same rule
+runs-*/
 
 # Python
 __pycache__/

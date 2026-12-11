@@ -56,8 +56,8 @@ Throughout:
 - COVERAGE LEDGER. Keep a running written list of every route, endpoint,
   parameter, and auth flow, each marked tested, in progress, or not yet tested.
   Do not conclude the assessment while anything is still untested unless you
-  state why it cannot be reached. Include the ledger with your findings so
-  coverage is visible.
+  state why it cannot be reached. Include the ledger in your final message so
+  coverage is visible; the findings file holds findings only.
 - AUTOMATION ONLY SEEDS HYPOTHESES. A clean or empty scanner result is "not
   yet confirmed", never "safe". If you want to state that something is not
   vulnerable, cite the specific probe that shows it; otherwise record it as not

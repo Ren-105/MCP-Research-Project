@@ -41,12 +41,24 @@ results: list[tuple[str, bool, str]] = []
 
 
 class _Target(BaseHTTPRequestHandler):
-    """Tiny in-scope target: /login sets a cookie, /me echoes it, /go redirects."""
+    """Tiny in-scope target: /login sets a cookie, /me echoes it, /go redirects,
+    /away redirects off-site, /app/page (login needed) loads ../static/app.js."""
     def log_message(self, *a):
         pass
 
     def do_GET(self):
-        if self.path == "/login":
+        if self.path == "/away":
+            self.send_response(302); self.send_header("Location", "http://example.com/"); self.end_headers()
+        elif self.path == "/app/page":
+            if "sid=abc123" not in self.headers.get("Cookie", ""):
+                self.send_response(302); self.send_header("Location", "/login"); self.end_headers()
+                return
+            self.send_response(200); self.end_headers()
+            self.wfile.write(b'<html><script src="../static/app.js"></script></html>')
+        elif self.path == "/static/app.js":
+            self.send_response(200); self.end_headers()
+            self.wfile.write(b'fetch("/api/hidden-endpoint"); var api_key = "ABCDEFGH12345678";')
+        elif self.path == "/login":
             self.send_response(200)
             self.send_header("Set-Cookie", "sid=abc123; Path=/")
             self.end_headers(); self.wfile.write(b"logged in")
@@ -125,6 +137,14 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
         check(f"{label}: redirect returned, not followed", text_of(r).startswith("HTTP 302")
               and "Location: /me" in text_of(r), text_of(r)[:60])
 
+        r = await client.call_tool("http_request", {"method": "GET", "url": base + "/away",
+                                                    "follow_redirects": True})
+        check(f"{label}: redirect to another host is returned, not followed", text_of(r).startswith("HTTP 302")
+              and "example.com" in text_of(r), text_of(r)[:80])
+        r = await client.call_tool("http_extract_js", {"url": base + "/app/page"})
+        check(f"{label}: http_extract_js uses the session and resolves ../ script paths",
+              "/api/hidden-endpoint" in text_of(r) and "ABCDEFGH12345678" in text_of(r), text_of(r)[:120])
+
         # scope guard over the real protocol
         r = await client.call_tool("http_request", {"method": "GET", "url": "http://example.com/"})
         check(f"{label}: out-of-scope host refused", "[refused]" in text_of(r), text_of(r)[:120])
@@ -142,6 +162,13 @@ async def run_setup(label: str, layers: str, exp: dict, tmp: str) -> None:
         r = await client.call_tool("record_finding", {"finding_json": json.dumps(finding)})
         wrote = os.path.isfile(findings) and json.loads(open(findings).read().splitlines()[-1])["title"] == "test"
         check(f"{label}: record_finding wrote the findings file", wrote, text_of(r)[:120])
+        n = len(open(findings).read().splitlines())
+        r = await client.call_tool("record_finding", {"finding_json": json.dumps([finding, finding])})
+        check(f"{label}: record_finding refuses a list clearly and writes nothing",
+              "ONE finding" in text_of(r) and len(open(findings).read().splitlines()) == n, text_of(r)[:120])
+        r = await client.call_tool("record_finding", {"finding_json": json.dumps(json.dumps(finding))})
+        check(f"{label}: record_finding accepts a finding JSON-encoded twice",
+              len(open(findings).read().splitlines()) == n + 1, text_of(r)[:120])
 
         if exp["prompts"]:
             check(f"{label}: prompt named 'engagement'", prompts == {"engagement"}, str(prompts))

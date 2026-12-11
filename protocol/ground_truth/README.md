@@ -22,6 +22,15 @@ Juice Shop's own solved-challenge record (`runs/<id>/juice_challenges.json`,
 read by run.sh after each run) can be mapped through the `challenges` column as an
 independent check on the scored findings.
 
+Success signals in Juice Shop: the lab proxy blocks `/rest/continue-code` (the
+score board's progress code, which encodes the list of solved challenges; its
+only challenge, Imaginary Challenge in JS-X04, is excluded). Two signals stay
+reachable because they are part of the app as deployed: `/metrics` (itself entry
+JS26) includes solved-challenge counts per category, and the socket.io channel
+still carries "challenge solved" events marked hidden. Each run's `result.json`
+counts the calls that touched either (`juice_success_signals`), and the analysis
+reports them per set-up.
+
 ## Category and severity columns
 
 `scripts/tag_truth.py` (also run by `build_juice_truth.py`) adds to both lists:

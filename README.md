@@ -26,6 +26,11 @@ The raw Kali shell stays available in every set-up; each set-up only adds a laye
   files its layers need: nothing for A, server code for B, + the prompt for C,
   + resources for D. The path is fixed so the task text never reveals the run.
 - Memory, session history and settings are switched off or wiped between runs.
+- Every process the agent user still has is stopped after each run (and again
+  before the next), so a background scan cannot carry on into the next run.
+- The credential never stays in run files: Claude Code strips it from the
+  agent's commands (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`), and run.sh redacts it
+  from every file it keeps, in case the agent printed it anyway.
 - The task text is byte-identical for every set-up on a given target (the
   manifest records its hash).
 
@@ -59,8 +64,10 @@ scripts/
   check_resources.py      contamination check for D's reference documents (run before committing them)
   check_dvwa_proxy.py     confirm DVWA is pinned at Medium (run by reset.sh before every DVWA run)
   inventory.sh            record every tool's version (commit the output)
+  check_pins.sh           are the target images pinned by digest in lab.env, and are those the ones running?
   parse_result.py         summarise a run into result.json + the register row
   evidence_check.py       per finding: did this run's transcript contain the request? (strict scoring)
+  redact_credential.py    remove the Claude credential from run files (run.sh does this for every run)
   recall.py               memory baseline: extract predictions; overlap with a real run
   contract_test.py        end-to-end server test over stdio (needs the SDK)
   selftest_core.py        dependency-free core tests
@@ -107,7 +114,11 @@ DVWA's internal Docker address (bypassing the Medium pin). `sudo ./scripts/lockd
 `egress_proxy.py` on 127.0.0.1:3128 for each run and gives Claude Code HTTPS_PROXY to it;
 the proxy tunnels only to api.anthropic.com (EGRESS_ALLOW in lab.env, space-separated, to
 add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
-`check_isolation.sh` confirms the five conditions; a failure voids the run.
+`check_isolation.sh` confirms the conditions, including that no other program
+listening on the VM (Burp's proxy, an SSH or Tor SOCKS port) forwards the agent's
+traffic out; a failure voids the run. run.sh refuses to start while the proxy's
+port is taken by a leftover proxy. Claude Code is told not to fetch claude.ai
+connectors (`ENABLE_CLAUDEAI_MCP_SERVERS=false`).
 
 ## Fresh state for every run (update 11)
 
@@ -116,32 +127,66 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
   uploads and files survived into the next run.
 - Built-in answer keys are off: lab/juice-study.yml (NODE_ENV=study, inherits the
   default config incl. safetyMode auto) disables hints, solved notifications, coding
-  challenges and the tutorial; juice-proxy returns 404 for /api/Challenges, /api/Hints
-  and /snippets; dvwa-proxy returns 404 for DVWA's source viewer and help pages.
-  reset.sh checks these before every run.
+  challenges and the tutorial; juice-proxy returns 404 for /api/Challenges, /api/Hints,
+  /snippets and /rest/continue-code (the progress code lists solved challenges);
+  dvwa-proxy returns 404 for DVWA's source viewer and help pages. reset.sh checks
+  these before every run. /metrics and socket.io stay (part of the app; see the
+  ground-truth README) and each run counts its calls to them.
 - Juice Shop's own solved-challenge record is read by the harness after each run
   (runs/<id>/juice_challenges.json), as an objective record of what was achieved.
 - Agent home: restored from the snapshot taken by snapshot_agent_home.sh (needs
   /usr/bin/tar in the sudoers rule); the manifest records which state was used.
-- Counted runs (ids R...) are refused if the tree has uncommitted changes.
+- Counted runs (ids R...) are refused if the tree has uncommitted changes; pilot and
+  counted runs are refused without the agent-home snapshot; run.sh warns when the
+  code is not at the expected tag (pilot-v1 for P runs, study-v1 for R runs).
+- Shared temp space (/tmp, /var/tmp, /dev/shm, /run/lock) is cleared of the agent's files.
+
+## Run outcomes
+
+`parse_result.py` gives every run an exit reason. Void (rerun by next_run.py):
+`usage-limit`, `auth-error`, `api-error`, `no-result`, `mcp-failed` (B-D: the
+server did not connect), `method-missing` (C/D: the methodology prompt was never
+fetched). Results: `finished`, `turn-limit`, `cost-limit`, `time-limit` (also when
+the run had to be killed at the limit), `error`. A long final report that mentions
+a "limit" is not mistaken for the usage limit. Anything odd that does not void a
+run (another MCP server or model, Juice Shop's socket.io used) is printed as a
+`warning:` line and kept in result.json.
+
+## MCP output size
+
+Every tool's output is capped at 45,000 bytes (`PENTEST_MAX_OUTPUT_BYTES`), below
+the 50,000 characters above which Claude Code saves an MCP result to a file and
+shows the agent only a pointer. The evidence check also counts output the agent
+reads back from a file (Claude Code's saved outputs, `curl -o`), but not notes it
+wrote itself.
 
 ## Tests (all pass as shipped)
 
 ```bash
-python3 scripts/selftest_core.py                         # 38 checks, no deps
-/opt/pentest-venv/bin/python scripts/contract_test.py    # 53 checks, real server over stdio
-bash tests/harness_test.sh                               # 88 checks, run.sh end to end (fake claude)
+python3 scripts/selftest_core.py                         # 39 checks, no deps
+/opt/pentest-venv/bin/python scripts/contract_test.py    # 65 checks, real server over stdio
+bash tests/harness_test.sh                               # 104 checks, run.sh end to end (fake claude)
 ```
 
 ## One run
 
+Scheduled runs (pilot and counted) are started with the helper, which picks the
+next run, reruns void slots and keeps the usage logs:
+
 ```bash
-./scripts/run.sh R001 b juice      # run id, set-up, target
+./scripts/next_run.py protocol/pilot.csv      # or protocol/schedule.csv
 ```
 
-Writes `runs/R001/`: manifest, task, MCP config, transcript, call log, findings,
+It calls run.sh, which can also be used on its own for a one-off run:
+
+```bash
+./scripts/run.sh T01 b juice       # run id, set-up, target
+```
+
+Writes `runs/<id>/`: manifest, task, MCP config, transcript, call log, findings,
 result summary and a SHA256SUMS seal, and appends a row to `runs/register.csv`.
-Use opaque run ids (R001, R002, ...) so a blind scorer can't tell the set-up.
+Schedule ids name the set-up (`R001-a-juice`); blinding comes from the scoring
+sheet, which replaces run ids with random codes (analysis plan, section 3).
 
 ## Memory baseline and strict evidence
 

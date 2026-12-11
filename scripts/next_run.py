@@ -26,7 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNS = os.path.join(REPO, "runs")
 MAX_RERUNS = 2
 SESSION_CAP = 85
-SUMMARY_PREFIXES = ("evidence:", "egress:", "juice:", "recall:", "overlap:", "run ", "run.sh:")
+SUMMARY_PREFIXES = ("evidence:", "egress:", "juice:", "recall:", "overlap:", "warning:", "run ", "run.sh:")
 
 
 def attempt_state(run_id: str, runs_dir: str = RUNS) -> str:
@@ -115,13 +115,28 @@ def main() -> int:
         status(schedule)
         return 0
     row, rid = nxt
-    est = int(row.get("est_session_pct") or 15)
+    try:
+        est = int(float(row.get("est_session_pct") or 15))
+    except ValueError:
+        est = 15
     rerun = rid != row["run_id"]
     print(f"\nNext run: {rid}   set-up {row['setup']}, target {row['target']}, "
           f"schedule session {row['session']}, about {est}% of a session"
           + ("   (RERUN of a void attempt)" if rerun else ""))
+    if rerun:
+        prev = os.path.join(RUNS, row["run_id"] if rid.endswith("-r1") else rid[:-1] + str(int(rid[-1]) - 1), "VOID")
+        why = open(prev).read().strip() if os.path.exists(prev) else ""
+        if why:
+            print(f"   The last attempt was void: {why}")
+        if "usage-limit" in why:
+            print("   Start this rerun only once the usage limit has reset: every attempt counts towards the\n"
+                  f"   {MAX_RERUNS} reruns a slot gets.")
     s_before = pct("Session % now (claude.ai > Settings > Usage): ")
     w_before = pct("Weekly % now: ")
+    for label, v in (("session", s_before), ("weekly", w_before)):
+        if v and float(v) >= 98:
+            print(f"next_run: not started - the {label} limit is (almost) used up ({v}%). Wait for it to reset.")
+            return 0
     if s_before and float(s_before) + est > SESSION_CAP:
         print(f"   ! {s_before}% + about {est}% would pass {SESSION_CAP}%: better to stop this session here.")
     if ask(f"Start {rid} now? [y/N] ").lower() != "y":
@@ -132,7 +147,8 @@ def main() -> int:
     started = dt.datetime.now()
     print(f"\n--- {rid} started {started:%H:%M}; leave the VM alone until the summary appears ---\n")
     proc = subprocess.Popen([os.path.join(REPO, "scripts", "run.sh"), rid, row["setup"], row["target"]],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=REPO)
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", cwd=REPO)
     summary = []
     for line in proc.stdout:
         print(line, end="")
@@ -146,9 +162,20 @@ def main() -> int:
 
     state = attempt_state(rid)
     print(f"\n--- {rid}: {state.upper()} after {mins:.0f} min ---")
-    if state != "done":
+    if state == "none":
+        print("   run.sh stopped before the run started (see its message above), so no attempt was used.\n"
+              "   Fix the cause, then run this script again: it starts the same id.")
+    elif state != "done":
         print("   It will be rerun as the next attempt id when you next run this script "
               f"(up to -r{MAX_RERUNS}). If the limit was hit, wait for the session to reset.")
+        void = os.path.join(RUNS, rid, "VOID")
+        reason = open(void).read() if os.path.exists(void) else ""
+        if "auth-error" in reason:
+            print("   The credential was refused: make a new token (claude setup-token, as in the setup\n"
+                  "   checklist) and save it to the token file BEFORE the next run, or the rerun fails too.")
+        elif "mcp-failed" in reason or "method-missing" in reason:
+            print("   The set-up's MCP layer did not load. Stop and send Claude this run's stderr.log\n"
+                  "   and the first line of its transcript.jsonl before running again.")
     s_after = pct("Session % now: ")
     w_after = pct("Weekly % now: ")
     log_usage(rid, "after", s_after, w_after)
