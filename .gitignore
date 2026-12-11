@@ -1,5 +1,7 @@
-# Run artefacts (large; regenerated per run). Keep the register/analysis, not raw runs.
-runs/*/
+# Run data: never in git (it is backed up with scripts/backup_runs.sh instead).
+# Covers run folders AND the files beside them (register.csv, usage_log.csv,
+# run_summaries.txt, run_notes.txt), which change after every run.
+runs/*
 !runs/.gitkeep
 
 # Python

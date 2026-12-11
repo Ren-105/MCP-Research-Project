@@ -222,6 +222,25 @@ import sys; sys.path.insert(0,'$R/scripts'); import tag_truth as t
 ex={'AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H':9.8,'AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N':6.1,'AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H':8.8,'AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N':5.3}
 sys.exit(0 if all(t.cvss31(v)==s for v,s in ex.items()) else 1)\""
 
+# next_run.py: picks the next slot in schedule order, reruns VOID attempts with -r1/-r2, gives up after -r2
+NR="$T/nextrun"; mkdir -p "$NR/runs"
+ok "next_run: picks the next run, -r1 after a VOID, skips done slots, gives up after -r2" "python3 -c \"
+import sys,os; sys.path.insert(0,'$R/scripts'); import next_run as n
+d='$NR/runs'
+def mk(i,void=False,done=False):
+    os.makedirs(d+'/'+i,exist_ok=True)
+    if void: open(d+'/'+i+'/VOID','w').write('x')
+    if done: open(d+'/'+i+'/result.json','w').write('{}')
+sched=[{'run_id':'P001-a-juice'},{'run_id':'P002-b-dvwa'},{'run_id':'P003-c-dvwa'}]
+ok=[]
+ok.append(n.pick(sched,d)[1]=='P001-a-juice')
+mk('P001-a-juice',done=True); ok.append(n.pick(sched,d)[1]=='P002-b-dvwa')
+mk('P002-b-dvwa',void=True); ok.append(n.pick(sched,d)[1]=='P002-b-dvwa-r1')
+mk('P002-b-dvwa-r1',void=True); mk('P002-b-dvwa-r2',void=True)
+ok.append(n.slot_status('P002-b-dvwa',d)[0]=='missing' and n.pick(sched,d)[1]=='P003-c-dvwa')
+mk('P003-c-dvwa',done=True); ok.append(n.pick(sched,d) is None)
+sys.exit(0 if all(ok) else 1)\""
+
 echo; echo "$pass passed, $fail failed"
 rm -rf "$T"
 [ "$fail" -eq 0 ]

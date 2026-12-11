@@ -49,6 +49,7 @@ scripts/
   targets_lib.sh          container definitions shared by start_targets.sh and reset.sh
   snapshot_agent_home.sh  (once, before the pilot) clean snapshot of the agent's home, restored before every run
   tool_smoke.sh           run every wrapped MCP tool once against the live targets, as the agent
+  next_run.py             runs the next run from a schedule (reruns VOID slots), logs usage and summaries
   schedule.py             randomised, balanced run order packed into usage sessions
   backup_runs.sh          archive runs/ (not in git) after every session; copy it off the VM
   dvwa_reset_db.py        reset DVWA's database via its setup page
@@ -129,7 +130,7 @@ add hosts) and logs every request to runs/<id>/egress.jsonl. Before launch,
 ```bash
 python3 scripts/selftest_core.py                         # 38 checks, no deps
 /opt/pentest-venv/bin/python scripts/contract_test.py    # 53 checks, real server over stdio
-bash tests/harness_test.sh                               # 87 checks, run.sh end to end (fake claude)
+bash tests/harness_test.sh                               # 88 checks, run.sh end to end (fake claude)
 ```
 
 ## One run

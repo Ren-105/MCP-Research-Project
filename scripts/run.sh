@@ -56,7 +56,7 @@ as_agent test -x "$CLAUDE_BIN" || die "Claude Code not found for $AGENT_USER at 
 # Counted runs (ids from the schedule start with R) must come from a committed,
 # unmodified tree, so every result maps to exactly one version of the code and lab.env.
 if [[ "$RUN_ID" =~ ^R[0-9] ]] && [ -z "${HARNESS_TEST:-}" ]; then
-  if git -C "$REPO" status --porcelain 2>/dev/null | grep -qv '^?? runs/'; then
+  if git -C "$REPO" status --porcelain 2>/dev/null | grep -qv '^.. runs/'; then   # run data never counts
     die "counted run $RUN_ID refused: uncommitted changes (git status). Commit, push, then rerun."
   fi
 fi
@@ -163,7 +163,7 @@ fi
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 tree_sha() { (cd "$REPO/$1" && find . -type f ! -path '*/__pycache__/*' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1); }
 GIT_REV="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo nogit)"
-GIT_DIRTY="$(git -C "$REPO" status --porcelain 2>/dev/null | grep -qv '^?? runs/' && echo yes || echo no)"
+GIT_DIRTY="$(git -C "$REPO" status --porcelain 2>/dev/null | grep -qv '^.. runs/' && echo yes || echo no)"
 cat > "$OUT/manifest.json" <<EOF
 {
   "run_id": "$RUN_ID", "setup": "$SETUP", "layers": "$LAYERS", "target": "$TARGET",
