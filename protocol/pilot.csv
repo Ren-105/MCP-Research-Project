@@ -1,0 +1,9 @@
+order,run_id,setup,target,block,session,est_session_pct
+1,P001-c-dvwa,c,dvwa,1,1,15
+2,P002-b-dvwa,b,dvwa,1,1,9
+3,P003-a-dvwa,a,dvwa,1,1,9
+4,P004-a-juice,a,juice,1,1,6
+5,P005-c-juice,c,juice,1,1,15
+6,P006-d-juice,d,juice,1,1,16
+7,P007-d-dvwa,d,dvwa,1,2,16
+8,P008-b-juice,b,juice,1,2,7
