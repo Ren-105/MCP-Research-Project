@@ -75,6 +75,8 @@ if [[ "$RUN_ID" =~ ^R[0-9] ]] && [ -z "${HARNESS_TEST:-}" ]; then
     die "counted run $RUN_ID refused: the repository has uncommitted changes (see git status). Before the first counted run: commit, then tag study-v1 (freeze steps). During the counted runs: change nothing; send Claude the git status output."
   fi
 fi
+# runs must work from the sudoers rule alone, never from a password typed earlier
+[ -n "${HARNESS_TEST:-}" ] || sudo -k
 OUT="$REPO/runs/$RUN_ID"
 [ -e "$OUT" ] && die "runs/$RUN_ID already exists; use a new id (a rerun of a void run gets a suffix, e.g. ${RUN_ID}-r1)"
 # Pilot and counted runs (P..., R...) must start from the clean agent-home snapshot.
