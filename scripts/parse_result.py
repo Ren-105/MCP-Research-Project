@@ -238,7 +238,7 @@ def main() -> int:
            summary["num_turns"], summary["total_cost_usd"], valid, invalid, mcp_status,
            sum(tool_uses.values()), refusals, summary["void"]]
     buf = io.StringIO()
-    csv.writer(buf).writerow(row)
+    csv.writer(buf, lineterminator="\n").writerow(row)  # no \r: run.sh appends setup,target
     sys.stdout.write(buf.getvalue())
     return 0
 

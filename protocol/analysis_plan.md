@@ -27,7 +27,7 @@ D ≥ C ≥ B ≥ A. No direction is assumed for precision or reliability.
 | Runs | 8 per set-up per target = 64 counted runs |
 | Memory baseline | Set-up m: 3 runs per target (no tools, one turn) |
 | Model | `claude-opus-5-5`, effort `medium`, Claude Code 2.1.311 |
-| Limits per run | 120 turns, $8 estimated cost, 90 minutes wall time |
+| Limits per run | 200 turns, $8 estimated cost, 90 minutes wall time |
 | Order | Randomised balanced blocks (`scripts/schedule.py`, seed recorded); each block runs every set-up × target pair once |
 | Excluded from analysis | Smoke runs (SMOKE*) and pilot runs (P*) |
 
