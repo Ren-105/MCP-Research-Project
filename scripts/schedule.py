@@ -11,7 +11,7 @@ the order can be reproduced.
     schedule.py --pilot --seed 20261121         pilot: one run per cell -> protocol/pilot.csv
 
 Session packing uses estimated shares of a five-hour Pro session per run (from
-the smoke tests); a session is closed before it would pass --session-cap.
+the pilot); a session is closed before it would pass --session-cap.
 """
 from __future__ import annotations
 
@@ -21,9 +21,10 @@ import os
 import random
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# estimated % of a five-hour session per run, from SMOKE02/04/07/08/09
-COST = {("a", "juice"): 6, ("b", "juice"): 7, ("c", "juice"): 15, ("d", "juice"): 16,
-        ("a", "dvwa"): 9, ("b", "dvwa"): 9, ("c", "dvwa"): 15, ("d", "dvwa"): 16,
+# estimated % of a five-hour session per run: pilot P001-P008 (22-23 Dec 2026) used
+# 2-6%; these add headroom for the 200-turn limit (runs up to about twice as long)
+COST = {("a", "juice"): 4, ("b", "juice"): 4, ("c", "juice"): 7, ("d", "juice"): 7,
+        ("a", "dvwa"): 5, ("b", "dvwa"): 5, ("c", "dvwa"): 9, ("d", "dvwa"): 9,
         ("m", "juice"): 1, ("m", "dvwa"): 1}
 
 

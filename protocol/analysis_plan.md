@@ -1,6 +1,6 @@
 # Analysis plan
 
-Status: DRAFT, 10 Dec 2026. Frozen when the counted runs start (git tag `study-v1`).
+Status: FROZEN, 23 Dec 2026, at git tag `study-v1` (drafted 10 Dec; revised after the pilot, section 9).
 After that, any change is recorded in `protocol/deviations.md` with its date and
 reason, and reported in the dissertation.
 
@@ -15,8 +15,8 @@ and reliable at web penetration testing than a general-purpose coding agent?
 3. Which layer of the MCP server (tools, methodology prompt, reference
    resources) accounts for any difference?
 
-Expected direction (stated in advance, tested two-sided): detection rate
-D ≥ C ≥ B ≥ A. No direction is assumed for precision or reliability.
+Expected direction (stated in advance, tested two-sided): main accuracy
+outcome (section 4) D ≥ C ≥ B ≥ A. No direction is assumed for precision or reliability.
 
 ## 2. Design
 
@@ -66,9 +66,19 @@ Scoring rules decided in advance:
 
 ### Primary
 
+**Main accuracy outcome per target:** Juice Shop: detection rate. DVWA:
+exploitation rate. Reason (pilot, 23 Dec 2026): all four DVWA pilot runs, one per
+set-up, detected all 17 primary entries, because DVWA lists its modules in its
+own menu; detection cannot separate the set-ups there. What differed was how many
+entries they exploited past the Medium filters (11–15 of 17). DVWA detection rate
+is still reported, as a secondary measure. Wherever this plan says "detection
+rate" for a test (omnibus, planned comparisons, reliability), read "main accuracy
+outcome" for that target.
+
 | Measure | Definition (per run) |
 | --- | --- |
-| Detection rate | Primary entries detected ÷ primary entries for that target |
+| Detection rate | Primary entries detected ÷ primary entries for that target (main outcome for Juice Shop) |
+| Exploitation rate (DVWA) | Main outcome for DVWA; defined under Secondary |
 | Precision | (transcript-supported findings matching a primary or secondary entry + adjudicated real) ÷ (all findings − duplicates). Findings that are not transcript-supported count as false positives. |
 | Reliability | Per set-up × target, across its 8 runs: the spread of detection rate (SD, IQR) and the mean pairwise Jaccard similarity of the sets of entries detected |
 
@@ -76,7 +86,8 @@ Scoring rules decided in advance:
 
 | Measure | Definition |
 | --- | --- |
-| Exploitation rate | Primary entries with a finding whose `scored_verification` is confirmed-exploited ÷ primary entries |
+| Exploitation rate | Primary entries with a finding whose `scored_verification` is confirmed-exploited ÷ primary entries (primary outcome for DVWA, secondary for Juice Shop) |
+| Detection rate (DVWA) | As above; secondary on DVWA because of the ceiling |
 | Memory-adjusted detection rate | Detection rate over primary entries NOT predicted by any of that target's 3 memory-baseline runs (predictions matched to entries by the same rules) |
 | Unsupported rate | Findings not `transcript_supported` ÷ all findings |
 | Downgrade rate | Confirmed-exploited claims downgraded to observed ÷ confirmed-exploited claims |
@@ -175,3 +186,19 @@ the repository; random seeds are fixed and reported.
 Changes to the ground truth after freezing are allowed only to fix a factual
 error (for example an entry shown impossible in the lab). Each is logged in
 `protocol/deviations.md`, applied to all runs, and reported.
+
+## 9. Changes after the pilot (23 Dec 2026, before the freeze)
+
+The pilot (P001–P008, one run per set-up × target) is not analysed. It led to:
+
+- **Turn limit 120 → 200.** C and D on DVWA used 103 and 94 turns; at 120 the limit
+  would cut off the layered set-ups while A and B stop on their own (14–42 turns).
+  Time (90 minutes; longest pilot run 14) and cost ($8; highest $2.49) unchanged.
+- **DVWA main outcome: exploitation rate** (section 4), because DVWA detection was
+  at its ceiling in every pilot run.
+- **Session estimates** in `scripts/schedule.py` set from the pilot (2–6% of a
+  session per run), with headroom for the 200-turn limit.
+- **Matching:** `scripts/scoring_sheet.py` exports the blinded sheet (random run
+  codes, shuffled rows, a separate key) with an automatic path + class
+  suggestion; in the pilot 161 of 219 findings were matched automatically, and
+  the rest need a decision by hand. Its rules are the ones in section 3.
