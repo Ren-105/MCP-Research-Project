@@ -32,7 +32,7 @@ for S in a b c d; do
   D="$R/runs/T-$S"
   ok "run.sh exit 0" "[ $rc -eq 0 ] || { echo \"$out\" | tail -5; false; }"
   ok "transcript, manifest, result, seal written" "[ -s $D/transcript.jsonl ] && [ -s $D/manifest.json ] && [ -s $D/result.json ] && [ -s $D/SHA256SUMS ]"
-  ok "flags + env as designed" "chk $D/transcript.jsonl \"c['strict_mcp'] and c['bypass_perms'] and c['no_prompts'] and c['web_tools_off'] and c['no_session_persistence'] and c['auto_memory_off'] and c['updates_off'] and c['egress_proxy_set'] and c['cred_present'] and c['effort_pinned'] and c['cwd_is_sandbox_work'] and c['env_scrub_on'] and c['claudeai_connectors_off']\""
+  ok "flags + env as designed" "chk $D/transcript.jsonl \"c['strict_mcp'] and c['bypass_perms'] and c['no_prompts'] and c['web_tools_off'] and c['no_session_persistence'] and c['auto_memory_off'] and c['updates_off'] and c['egress_proxy_set'] and c['cred_present'] and c['effort_pinned'] and c['cwd_is_sandbox_work'] and c['env_scrub_off'] and c['claudeai_connectors_off']\""
   ok "1 valid finding collected" "python3 -c \"import json; r=json.load(open('$D/result.json')); exit(0 if r['findings_valid']==1 and r['findings_invalid']==0 and r['exit_reason']=='finished' else 1)\""
   ok "manifest records set-up and hashes" "python3 -c \"import json; m=json.load(open('$D/manifest.json')); exit(0 if m['setup']=='$S' and len(m['sha256']['task'])==64 else 1)\""
   ok "stale agent memory removed" "[ ! -e $T/agenthome/.claude/CLAUDE.md ] && [ ! -e $T/agenthome/.claude/projects ]"

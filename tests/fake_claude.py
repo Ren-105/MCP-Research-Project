@@ -49,7 +49,7 @@ async def run() -> None:
         "effort_pinned": os.environ.get("CLAUDE_CODE_EFFORT_LEVEL") == "medium",
         "auto_memory_off": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1",
         "updates_off": os.environ.get("DISABLE_UPDATES") == "1",
-        "env_scrub_on": os.environ.get("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB") == "1",
+        "env_scrub_off": "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in os.environ,
         "claudeai_connectors_off": os.environ.get("ENABLE_CLAUDEAI_MCP_SERVERS") == "false",
         "egress_proxy_set": os.environ.get("HTTPS_PROXY", "").startswith("http://127.0.0.1:")
                             and "127.0.0.1" in os.environ.get("NO_PROXY", ""),

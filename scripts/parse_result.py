@@ -41,7 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "server"))
 from pentest_mcp import findings as _findings  # noqa: E402
 
-VOID_REASONS = ("usage-limit", "auth-error", "api-error", "mcp-failed", "method-missing", "no-result")
+VOID_REASONS = ("permission-mode", "usage-limit", "auth-error", "api-error", "mcp-failed", "method-missing", "no-result")
 
 # Only ever matched against an error result or a short final message: a long
 # final report can mention "rate limit reached" or "no session limit" as a finding.
@@ -130,7 +130,11 @@ def main() -> int:
     took = float(agent_s) if agent_s.isdigit() else elapsed(started, ended)   # Claude Code's own run time
     timed_out = rc == 124 or (rc == 137 and wall is not None and took is not None and took >= wall - 5)
 
-    if usage_limit:
+    # tools only work unattended in bypass mode; any other mode means every call was denied
+    wrong_mode = bool(init) and init.get("permissionMode") not in (None, "bypassPermissions")
+    if wrong_mode:
+        reason = "permission-mode"
+    elif usage_limit:
         reason = "usage-limit"
     elif mcp_failed:
         reason = "mcp-failed"
